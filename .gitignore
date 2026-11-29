@@ -10,6 +10,11 @@ __pycache__/
 data/grid_shp.zip
 .vscode/
 data/grid_shp/
+data/samples/validation/
 .venv-exp/
 data/cache/
 data/training/
+frontend_snapshot/
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
