@@ -57,6 +57,18 @@ def test_confidence_and_land_filters():
     assert len(labels) == 2
 
 
+def test_burnable_mask_hook_filters_before_cell_day_labels():
+    detections = pd.DataFrame([
+        _firms_row(5, 1, cx=10, cy=10),
+        _firms_row(5, 2, cx=20, cy=20),
+    ])
+    labels = build_cell_day_labels(
+        detections,
+        burnable_mask=lambda frame: frame["longitude"] < -119.4985,
+    )
+    assert len(labels) == 1
+
+
 def test_positive_days_are_reported_per_split():
     labels = pd.DataFrame({
         "date": pd.to_datetime(["2023-05-01", "2023-05-01", "2024-06-01"]),

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import pandas as pd
 from pyproj import Transformer
@@ -52,6 +53,7 @@ def build_cell_day_labels(
     *,
     season: SeasonWindow = DEFAULT_SEASON,
     neighbor_days: int = 3,
+    burnable_mask: Callable[[pd.DataFrame], pd.Series] | None = None,
 ) -> pd.DataFrame:
     if neighbor_days < 1:
         raise ValueError("neighbor_days must be positive")
@@ -63,6 +65,8 @@ def build_cell_day_labels(
     keep = detections["confidence"].astype(str).str.lower().isin(["n", "h"])
     keep &= pd.to_numeric(detections["type"], errors="coerce").eq(0)
     frame = detections.loc[keep].copy()
+    if burnable_mask is not None:
+        frame = frame.loc[burnable_mask(frame)].copy()
     if frame.empty:
         return pd.DataFrame(columns=["cx", "cy", "date", "positive", "max_frp", "episode_id"])
 
