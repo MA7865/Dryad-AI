@@ -116,3 +116,45 @@ Used by: M1 (labels for training and testing). Layer 1 of `https://apps.fs.usda.
 
 ## 10. Training data (not in Git)
 `data/training/` holds the sampled cells and features. Regenerate (about 30 minutes): `python scripts/fetch_ids_sierra.py`, `python scripts/make_training_cells.py`, `python -m scripts.extract_training_features --workers 3`, `python -m scripts.train_baselines`, `python -m scripts.train_final`, `python -m scripts.make_model_card_md`.
+
+## 11. M3 terrain and fuel data (manual setup)
+
+M3's static table is `data/processed/patch_static_features.csv`.
+
+### LANDFIRE sources
+
+- Elevation: LF2020 Elevation (`LF2020_Elev_CONUS`) - metres above sea level,
+  LANDFIRE/USGS EROS, DOI `10.5066/P1LJEZ3G`.
+- Slope: LF2020 Slope Degrees (`LF2020_SlpD_CONUS`) - degrees.
+- Aspect: LF2020 Aspect (`LF2020_Asp_CONUS`) - degrees from true north.
+- Fuel: LF2025 Scott and Burgan 40 fuel models
+  (`LF2025_FBFM40_CONUS`) - numeric FBFM40 codes.
+
+All clipped rasters use native CRS EPSG:5070 (NAD83 / US Albers Conical Equal
+Area) with 30 m pixels. The grid is transformed from EPSG:4326 to EPSG:5070
+before patch aggregation.
+
+Elevation and slope are mean valid-pixel values. Aspect uses the circular mean
+of values from `0` through `359`; `-1` marks flat pixels and is excluded.
+Patches with no valid directed aspect are `null`. Fuel is the most common valid
+FBFM40 code. Missing values are `null`, not zero.
+
+Rebuild from the downloaded rasters:
+
+```
+python scripts/build_patch_static_features.py
+```
+
+Optional explicit paths:
+
+```
+python scripts/build_patch_static_features.py --dem <elev.tif> --slope <slopedeg.tif> --aspect <aspect.tif> --landfire <fbfm40.tif>
+```
+
+### License and provenance
+
+- LF2020 topographic products: USGS/LANDFIRE; metadata states no use constraints.
+  Source DOI: `https://doi.org/10.5066/P1LJEZ3G`.
+- LF2025 FBFM40: LANDFIRE/USGS; metadata explicitly marks the data
+  Creative Commons CC0 1.0 Universal / public domain:
+  `https://doi.org/10.5066/P1MAAYLC`.

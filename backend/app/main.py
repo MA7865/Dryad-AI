@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from backend.app.api import fires, forest_health, vegetation
+from backend.app.api import fires, forest_health, ignition_risk, vegetation, weather
 
 import os
 
@@ -16,6 +16,10 @@ app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "*").
                    allow_methods=["GET", "POST"], allow_headers=["*"])
 # Member 2 - Vegetation & Anomaly
 app.include_router(vegetation.router)
+
+# Member 3 - Ignition risk and weather
+app.include_router(ignition_risk.router)
+app.include_router(weather.router)
 
 # Member 4 - Fire monitoring and spread
 app.include_router(fires.router)
