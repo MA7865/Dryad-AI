@@ -6,15 +6,15 @@ from pydantic import BaseModel, Field
 class ScenarioInput(BaseModel):
     valid_at: str | None = None
     delta_temp_c: float = Field(
-        ...,
+        0.0,
         description="Temperature change in degrees Celsius; allowed range -10 to 10",
     )
     delta_wind_pct: float = Field(
-        ...,
+        0.0,
         description="Wind change in percent; allowed range -50 to 100",
     )
     delta_precip_pct: float = Field(
-        ...,
+        0.0,
         description="Precipitation change in percent; allowed range -100 to 100",
     )
     patch_ids: list[str] | None = None
@@ -42,6 +42,9 @@ class RiskProperties(BaseModel):
     source: str
     data_kind: str
     data_quality: str
+    warnings: list[str] = Field(default_factory=list)
+    vpd_kpa: float | None = None
+    wind_speed_ms: float | None = None
 
 
 class RiskScenario(BaseModel):
@@ -79,6 +82,8 @@ class RiskStatus(BaseModel):
     model_version: str
     model_status: str
     error: str | None
+    data_source: str | None = None
+    status: str | None = None
 
 
 class ScenarioEcho(BaseModel):

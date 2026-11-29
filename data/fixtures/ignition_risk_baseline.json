@@ -1,0 +1,31 @@
+{
+  "source": "illustrative offline August baseline; not a live forecast",
+  "valid_at": "2026-08-15T12:00:00Z",
+  "weather_used_at": "2026-08-15T12:00:00Z",
+  "points": [
+    {
+      "latitude": 37.05,
+      "longitude": -119.45,
+      "temperature_2m_max_c": 33.0,
+      "relative_humidity_2m_min_pct": 17.0,
+      "wind_speed_ms": 4.8,
+      "precipitation_mm": 0.0
+    },
+    {
+      "latitude": 37.10,
+      "longitude": -119.37,
+      "temperature_2m_max_c": 31.0,
+      "relative_humidity_2m_min_pct": 22.0,
+      "wind_speed_ms": 4.2,
+      "precipitation_mm": 0.0
+    },
+    {
+      "latitude": 37.16,
+      "longitude": -119.29,
+      "temperature_2m_max_c": 29.5,
+      "relative_humidity_2m_min_pct": 25.0,
+      "wind_speed_ms": 3.6,
+      "precipitation_mm": 0.0
+    }
+  ]
+}
