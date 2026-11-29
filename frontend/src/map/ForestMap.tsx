@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { PatchCollection } from "../data/types";
-
+const CARTO_API_KEY = import.meta.env.VITE_CARTO_API_KEY;
 const BOUNDS: [[number, number], [number, number]] = [[-119.53, 36.98], [-119.22, 37.22]];
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
   colorOf: (id: string) => string;
   viewKey: string;
   opacity: number;
-  basemap: "streets" | "satellite";
+  basemap: "dark" | "satellite" | "streets";
   showBurned: boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -34,24 +34,27 @@ export default function ForestMap(p: Props) {
         version: 8,
         transition: { duration: 700, delay: 0 },
         sources: {
+          dark: {
+            type: "raster",
+            tiles: ["a", "b", "c"].map((s) => `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_5hjv_1_12532b4f7631c49c40b35f9c`),
+            tileSize: 256, maxzoom: 19,
+            attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
+          },
           streets: {
             type: "raster",
             tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: "&copy; OpenStreetMap contributors",
+            tileSize: 256, maxzoom: 19, attribution: "&copy; OpenStreetMap contributors",
           },
           satellite: {
             type: "raster",
             tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
+            tileSize: 256, maxzoom: 19, attribution: "Imagery &copy; Esri, Maxar, Earthstar Geographics",
           },
         },
         layers: [
+          { id: "dark", type: "raster", source: "dark" },
           { id: "streets", type: "raster", source: "streets", layout: { visibility: "none" } },
-          { id: "satellite", type: "raster", source: "satellite" },
+          { id: "satellite", type: "raster", source: "satellite", layout: { visibility: "none" } },
         ],
       } as maplibregl.StyleSpecification,
       bounds: BOUNDS,
@@ -76,7 +79,7 @@ export default function ForestMap(p: Props) {
       }
       map.addLayer({
         id: "lines", type: "line", source: "patches",
-        paint: { "line-color": "#ffffff", "line-opacity": 0.25, "line-width": 0.4 },
+        paint: { "line-color": "#ffffff", "line-opacity": 0.12, "line-width": 0.4 },
       });
       map.addLayer({
         id: "burned", type: "line", source: "patches",
@@ -87,7 +90,7 @@ export default function ForestMap(p: Props) {
       map.addLayer({
         id: "selected", type: "line", source: "patches",
         filter: ["==", ["get", "patch_id"], ""],
-        paint: { "line-color": "#111111", "line-width": 3 },
+        paint: { "line-color": "#5cffc8", "line-width": 2.5 },
       });
       setReady(true);
     });
@@ -130,11 +133,13 @@ export default function ForestMap(p: Props) {
     map.setPaintProperty(`fill-${active.current}`, "fill-opacity", p.opacity);
   }, [p.opacity, ready]);
 
+  // Basemap: show the chosen one, hide the other two.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    map.setLayoutProperty("streets", "visibility", p.basemap === "streets" ? "visible" : "none");
-    map.setLayoutProperty("satellite", "visibility", p.basemap === "satellite" ? "visible" : "none");
+    for (const id of ["dark", "streets", "satellite"]) {
+      map.setLayoutProperty(id, "visibility", p.basemap === id ? "visible" : "none");
+    }
   }, [p.basemap, ready]);
 
   useEffect(() => {

@@ -6,32 +6,35 @@ import type { LayerProps, StatusInfo } from "./data/types";
 import { GREY, M1_LAYERS, diffColor, mix, valueAt } from "./layers/layerRegistry";
 import type { LegendItem } from "./layers/layerRegistry";
 import LayerControls from "./layers/LayerControls";
+import type { Basemap } from "./layers/LayerControls";
 import ForestMap from "./map/ForestMap";
 import TimelineControls from "./timeline/TimelineControls";
 import type { CompareState } from "./timeline/TimelineControls";
 import PatchDetails from "./patches/PatchDetails";
 import ModelCardPanel from "./model/ModelCardPanel";
+import Guide from "./Guide";
 
 const COMPARE_LEGEND: LegendItem[] = [
-  { color: diffColor(-40), label: "Condition fell (40+ points)" },
+  { color: diffColor(-40), label: "Fell" },
   { color: diffColor(0), label: "No change" },
-  { color: diffColor(40), label: "Condition rose (40+ points)" },
-  { color: GREY, label: "No data in one of the frames" },
+  { color: diffColor(40), label: "Rose" },
+  { color: GREY, label: "No data" },
 ];
 
-function statusChip(s: StatusInfo | null, err: ApiError | null): { text: string; tone: string } {
-  if (err) return { text: `API unreachable (${err.status || "no response"})`, tone: "bad" };
-  if (!s) return { text: "Connecting...", tone: "warn" };
+function statusChip(s: StatusInfo | null, err: ApiError | null): { text: string; title: string; tone: string } {
+  if (err) return { text: "API OFFLINE", title: `API unreachable (${err.status || "no response"}): ${err.detail}`, tone: "bad" };
+  if (!s) return { text: "CONNECTING", title: "Connecting to the backend", tone: "warn" };
   const ls = s.live_status;
   if (s.live) {
     return {
-      text: `Live: refreshed ${ls.age_minutes ?? "?"} min ago, newest scene ${s.live.newest_scene}`,
+      text: `LIVE · ${ls.age_minutes ?? "?"} MIN`,
+      title: `Live layer refreshed ${ls.age_minutes ?? "?"} minutes ago. Newest satellite scene ${s.live.newest_scene}.`,
       tone: ls.error ? "warn" : "ok",
     };
   }
-  if (ls.error) return { text: "Live data unavailable", tone: "warn" };
-  if (!ls.enabled) return { text: "Live refresh disabled", tone: "warn" };
-  return { text: "Live layer computing", tone: "warn" };
+  if (ls.error) return { text: "LIVE UNAVAILABLE", title: ls.error, tone: "warn" };
+  if (!ls.enabled) return { text: "LIVE OFF", title: "Live refresh is disabled on the backend", tone: "warn" };
+  return { text: "LIVE COMPUTING", title: "The live layer is being computed from Earth Engine", tone: "warn" };
 }
 
 export default function App() {
@@ -48,12 +51,13 @@ export default function App() {
   const [speedMs, setSpeedMs] = useState(1200);
   const [compare, setCompare] = useState<CompareState>({ on: false, a: 0, b: 0 });
   const [opacity, setOpacity] = useState(0.75);
-  const [basemap, setBasemap] = useState<"streets" | "satellite">("satellite");
+  const [basemap, setBasemap] = useState<Basemap>("dark");
   const [dimLow, setDimLow] = useState(false);
   const [showBurned, setShowBurned] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [guide, setGuide] = useState(() => localStorage.getItem("dryad_guide_seen") !== "1");
 
   const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null);
 
@@ -66,7 +70,6 @@ export default function App() {
   }, [timeline.data]);
   const idx = frameIdx ?? lastSummer;
 
-  // Refresh the status chip every minute.
   useEffect(() => {
     const t = setInterval(status.reload, 60000);
     return () => clearInterval(t);
@@ -82,7 +85,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, live.error]);
 
-  // Play: step through the frames and loop.
   useEffect(() => {
     if (!playing || compare.on || mode === "live" || frames.length === 0) return;
     const t = setInterval(() => setFrameIdx((i) => ((i ?? lastSummer) + 1) % frames.length), speedMs);
@@ -133,9 +135,9 @@ export default function App() {
   const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-"].join("|");
 
   const windowText = isLive
-    ? liveFirst ? `${liveFirst.window_start} to ${liveFirst.window_end}, newest scene ${liveFirst.observed_at?.slice(0, 10)}` : ""
-    : compare.on ? `${frames[compare.a]?.label ?? ""} to ${frames[compare.b]?.label ?? ""}`
-    : frames[idx] ? `${frames[idx].window[0]} to ${frames[idx].window[1]}` : "";
+    ? liveFirst ? `${liveFirst.window_start} → ${liveFirst.window_end}` : ""
+    : compare.on ? `${frames[compare.a]?.label ?? ""} → ${frames[compare.b]?.label ?? ""}`
+    : frames[idx] ? `${frames[idx].window[0]} → ${frames[idx].window[1]}` : "";
 
   const onCompare = (c: CompareState) => {
     if (c.on && !compare.on) setCompare({ on: true, a: firstSummer, b: lastSummer });
@@ -144,12 +146,12 @@ export default function App() {
   };
 
   const liveNote = isLive ? (
-    live.loading && !live.data ? <div className="info">Loading the live layer...</div>
+    live.loading && !live.data ? <div className="note">Loading live layer…</div>
     : live.error ? (
       live.error.status === 503
-        ? <div className="info">The live layer is being computed from Earth Engine. Retrying every 20 seconds. <button onClick={live.reload}>Retry now</button></div>
+        ? <div className="note">Computing live layer… retrying. <button className="btn" onClick={live.reload}>now</button></div>
         : <ErrorBox title="Live layer failed" error={live.error} onRetry={live.reload} />
-    ) : <div className="info">Live window: {windowText}. The condition index is relative to unburned patches in the same window. The mortality score applies to the latest completed summer.</div>
+    ) : <div className="note" title="Condition is relative to unburned patches in the same window. The mortality score applies to the latest completed summer.">{windowText}</div>
   ) : null;
 
   const chip = statusChip(status.data, status.error);
@@ -157,102 +159,102 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="header">
-        <button className="menu-btn" onClick={() => setMenu(!menu)}>Layers</button>
-        <h1>AI Forest Sentinel</h1>
-        <span className="area">Shaver Lake, California | M1 forest health</span>
-        <span className="spacer" />
-        <span className={`chip ${chip.tone}`}>{chip.text}</span>
-        <button onClick={() => setDrawer(true)}>About this score</button>
-      </header>
-
-      <div className="body">
-        <aside className={`left ${menu ? "open" : ""}`}>
-          <LayerControls
-            layers={M1_LAYERS}
-            layerId={layerId}
-            onLayer={setLayerId}
-            mode={mode}
-            onMode={(m) => { setMode(m); if (m === "live") setPlaying(false); }}
-            opacity={opacity}
-            onOpacity={setOpacity}
-            basemap={basemap}
-            onBasemap={setBasemap}
-            dimLow={dimLow}
-            onDimLow={setDimLow}
-            showBurned={showBurned}
-            onShowBurned={setShowBurned}
-            legend={compare.on && !isLive ? COMPARE_LEGEND : layer.legend}
-            legendNote={layer.legendNote}
-            liveNote={liveNote}
-            compareOn={compare.on && !isLive}
-          />
-        </aside>
-
-        <main className="center">
-          {geometry.error ? (
-            <div style={{ padding: 16 }}>
-              <ErrorBox title="Could not load the patch grid" error={geometry.error} onRetry={geometry.reload} />
-            </div>
-          ) : geometry.data && colorOf ? (
-            <ForestMap
-              geometry={geometry.data}
-              colorOf={colorOf}
-              viewKey={viewKey}
-              opacity={opacity}
-              basemap={basemap}
-              showBurned={showBurned}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-            />
-          ) : (
-            <div className="loading">Loading patches...</div>
-          )}
-
-          <div className="bottom">
-            {timeline.error ? (
-              <ErrorBox title="Could not load the timeline" error={timeline.error} onRetry={timeline.reload} />
-            ) : timeline.data ? (
-              <TimelineControls
-                frames={frames}
-                index={idx}
-                onIndex={setFrameIdx}
-                playing={playing}
-                onPlaying={setPlaying}
-                speedMs={speedMs}
-                onSpeed={setSpeedMs}
-                compare={compare}
-                onCompare={onCompare}
-                notes={timeline.data.notes}
-                windowText={windowText}
-                live={isLive}
-              />
-            ) : (
-              <span className="muted">Loading timeline...</span>
-            )}
+      <div className="center">
+        {geometry.error ? (
+          <div style={{ padding: 70 }}>
+            <ErrorBox title="Could not load the patch grid" error={geometry.error} onRetry={geometry.reload} />
           </div>
-        </main>
-
-        {selectedId && (
-          <aside className="right">
-            <PatchDetails
-              patchId={selectedId}
-              detail={detail.data}
-              error={detail.error}
-              onRetry={detail.reload}
-              series={timeline.data?.patches[selectedId]}
-              frames={frames}
-              frameIndex={idx}
-              cutoffs={cutoffs}
-              onClose={() => setSelectedId(null)}
-            />
-          </aside>
+        ) : geometry.data && colorOf ? (
+          <ForestMap
+            geometry={geometry.data}
+            colorOf={colorOf}
+            viewKey={viewKey}
+            opacity={opacity}
+            basemap={basemap}
+            showBurned={showBurned}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+        ) : (
+          <div className="loading">LOADING PATCHES…</div>
         )}
       </div>
+
+      <div className="hud-top">
+        <button className="ghost menu-btn" onClick={() => setMenu(!menu)}>Layers</button>
+        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE · M1</span></div>
+        <span className="spacer" />
+        <span className={`dot ${chip.tone}`} title={chip.title} />
+        <span className="mono small" title={chip.title}>{chip.text}</span>
+        <button className="ghost" onClick={() => setDrawer(true)} title="How the scores were built and tested">Model</button>
+        <button className="ghost" onClick={() => setGuide(true)} title="Quick tour">?</button>
+      </div>
+
+      <aside className={`left glass ${menu ? "open" : ""}`}>
+        <LayerControls
+          layers={M1_LAYERS}
+          layerId={layerId}
+          onLayer={setLayerId}
+          mode={mode}
+          onMode={(m) => { setMode(m); if (m === "live") setPlaying(false); }}
+          opacity={opacity}
+          onOpacity={setOpacity}
+          basemap={basemap}
+          onBasemap={setBasemap}
+          dimLow={dimLow}
+          onDimLow={setDimLow}
+          showBurned={showBurned}
+          onShowBurned={setShowBurned}
+          legend={compare.on && !isLive ? COMPARE_LEGEND : layer.legend}
+          legendNote={layer.legendNote}
+          liveNote={liveNote}
+          compareOn={compare.on && !isLive}
+        />
+      </aside>
+
+      <div className={`bottom glass ${selectedId ? "shift" : ""}`}>
+        {timeline.error ? (
+          <ErrorBox title="Could not load the timeline" error={timeline.error} onRetry={timeline.reload} />
+        ) : timeline.data ? (
+          <TimelineControls
+            frames={frames}
+            index={idx}
+            onIndex={setFrameIdx}
+            playing={playing}
+            onPlaying={setPlaying}
+            speedMs={speedMs}
+            onSpeed={setSpeedMs}
+            compare={compare}
+            onCompare={onCompare}
+            notes={timeline.data.notes}
+            windowText={windowText}
+            live={isLive}
+          />
+        ) : (
+          <span className="muted mono">LOADING TIMELINE…</span>
+        )}
+      </div>
+
+      {selectedId && (
+        <aside className="right glass">
+          <PatchDetails
+            patchId={selectedId}
+            detail={detail.data}
+            error={detail.error}
+            onRetry={detail.reload}
+            series={timeline.data?.patches[selectedId]}
+            frames={frames}
+            frameIndex={idx}
+            cutoffs={cutoffs}
+            onClose={() => setSelectedId(null)}
+          />
+        </aside>
+      )}
 
       {drawer && (
         <ModelCardPanel card={card.data} error={card.error} loading={card.loading} onRetry={card.reload} onClose={() => setDrawer(false)} />
       )}
+      {guide && <Guide onClose={() => { localStorage.setItem("dryad_guide_seen", "1"); setGuide(false); }} />}
     </div>
   );
 }

@@ -17,23 +17,17 @@ interface Props {
 }
 
 const SERIES = [
-  { key: "health_index", label: "Condition index", digits: 0 },
+  { key: "health_index", label: "Condition", digits: 0 },
   { key: "ndvi", label: "NDVI", digits: 2 },
   { key: "ndmi", label: "NDMI", digits: 2 },
-  { key: "mortality_likelihood", label: "Mortality likelihood", digits: 3 },
+  { key: "mortality_likelihood", label: "Mortality", digits: 3 },
 ] as const;
 
 const ARROWS: Record<string, string> = {
-  "Improving vs peers": "↑",
-  "Stable vs peers": "→",
-  "Declining vs peers": "↓",
-  Recovering: "↗",
-  "Not enough data": "–",
+  "Improving vs peers": "↑", "Stable vs peers": "→", "Declining vs peers": "↓", Recovering: "↗", "Not enough data": "–",
 };
-const MORT_COLORS: Record<string, string> = { Lower: "#3B9E5A", Elevated: "#E0A526", High: "#C8452F" };
-
-const NA = "Data unavailable";
-const fmt = (v: number | null | undefined, d: number) => (v == null ? NA : v.toFixed(d));
+const MORT_COLORS: Record<string, string> = { Lower: "#5cffc8", Elevated: "#ffc857", High: "#ff6b5a" };
+const fmt = (v: number | null | undefined, d: number) => (v == null ? "–" : v.toFixed(d));
 
 function mortBand(v: number | null | undefined, cut?: { elevated: number; high: number }) {
   if (v == null || !cut) return null;
@@ -45,7 +39,7 @@ function Pill({ text, color }: { text: string; color: string }) {
 }
 
 function LineChart({ frames, values, current, digits }: { frames: Frame[]; values: (number | null)[]; current: number; digits: number }) {
-  const W = 350, H = 140, L = 38, R = 8, T = 10, B = 24;
+  const W = 330, H = 130, L = 36, R = 8, T = 10, B = 22;
   const nums = values.filter((v): v is number => v != null);
   if (nums.length === 0) return <p className="muted">No values for this series.</p>;
   let lo = Math.min(...nums), hi = Math.max(...nums);
@@ -62,19 +56,20 @@ function LineChart({ frames, values, current, digits }: { frames: Frame[]; value
     else cur += `${cur ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
   });
   if (cur) paths.push(cur);
+  const txt = { fontSize: 10, fill: "#7f918a", fontFamily: "ui-monospace, Consolas, monospace" };
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Series over time">
-      <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="#cfd8d2" />
-      <text x={4} y={T + 8} fontSize="10" fill="#66726c">{hi.toFixed(digits)}</text>
-      <text x={4} y={H - B} fontSize="10" fill="#66726c">{lo.toFixed(digits)}</text>
-      <text x={L} y={H - 6} fontSize="10" fill="#66726c">{frames[0]?.year}</text>
-      <text x={W - R} y={H - 6} fontSize="10" fill="#66726c" textAnchor="end">{frames[frames.length - 1]?.year}</text>
-      <line x1={x(current)} x2={x(current)} y1={T} y2={H - B} stroke="#14231b" strokeDasharray="3 3" />
-      {paths.map((d, k) => <path key={k} d={d} fill="none" stroke="#3B9E5A" strokeWidth="1.5" />)}
+      <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="#24352f" />
+      <text x={2} y={T + 8} {...txt}>{hi.toFixed(digits)}</text>
+      <text x={2} y={H - B} {...txt}>{lo.toFixed(digits)}</text>
+      <text x={L} y={H - 6} {...txt}>{frames[0]?.year}</text>
+      <text x={W - R} y={H - 6} textAnchor="end" {...txt}>{frames[frames.length - 1]?.year}</text>
+      <line x1={x(current)} x2={x(current)} y1={T} y2={H - B} stroke="#e6f1ec" strokeOpacity="0.6" strokeDasharray="3 3" />
+      {paths.map((d, k) => <path key={k} d={d} fill="none" stroke="#5cffc8" strokeWidth="1.5" />)}
       {values.map((v, i) =>
         v == null ? null : (
           <circle key={i} cx={x(i)} cy={y(v)} r={i === current ? 4.5 : 2.5}
-            fill={frames[i].season === "summer" ? "#14231b" : "#ffffff"} stroke="#14231b" strokeWidth="1" />
+            fill={frames[i].season === "summer" ? "#5cffc8" : "#070b0f"} stroke="#5cffc8" strokeWidth="1" />
         ),
       )}
     </svg>
@@ -86,12 +81,11 @@ function Sparkline({ values }: { values: (number | null)[] }) {
   if (nums.length < 2) return null;
   const lo = Math.min(...nums), span = Math.max(...nums) - lo || 1;
   const pts = values
-    .map((v, i) => (v == null ? null : `${4 + (i * 120) / (values.length - 1)},${24 - ((v - lo) / span) * 20}`))
-    .filter(Boolean)
-    .join(" ");
+    .map((v, i) => (v == null ? null : `${4 + (i * 112) / (values.length - 1)},${24 - ((v - lo) / span) * 20}`))
+    .filter(Boolean).join(" ");
   return (
-    <svg width="128" height="28" viewBox="0 0 128 28" aria-label="Condition index by summer">
-      <polyline points={pts} fill="none" stroke="#66726c" strokeWidth="1.5" />
+    <svg width="120" height="28" viewBox="0 0 120 28" aria-label="Condition index by summer">
+      <polyline points={pts} fill="none" stroke="#5cffc8" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -111,82 +105,87 @@ export default function PatchDetails(p: Props) {
 
   return (
     <div>
-      <div className="panel-head">
-        <h3>Patch {p.patchId}</h3>
-        <button onClick={p.onClose}>Close</button>
+      <div className="pd-head">
+        <div>
+          <div className="label" style={{ margin: 0 }}>Patch</div>
+          <div className="mono big">{p.patchId}</div>
+        </div>
+        <button className="x" onClick={p.onClose} aria-label="Close">×</button>
       </div>
+
       {p.error && <ErrorBox title="Could not load this patch" error={p.error} onRetry={p.onRetry} />}
-      {!d && !p.error && <p className="muted">Loading patch details...</p>}
+      {!d && !p.error && <p className="muted">Loading…</p>}
 
       {d && (
         <>
-          <p className="muted">
-            Burn status: {d.burn_status} | Data quality: {d.data_quality}
-            {frame && <> | Showing: {frame.label}</>}
-          </p>
-
-          <div className="kv">
-            <span>Mortality likelihood (model)</span>
-            <span className="val">
-              {frame?.season !== "summer" ? <span className="muted">Summer frames only</span>
-                : lk == null ? <span className="muted">Not scored (burned or too little forest)</span>
-                : <><b>{lk.toFixed(3)}</b>{band && <Pill text={band} color={MORT_COLORS[band]} />}</>}
-            </span>
-          </div>
-          <div className="kv">
-            <span>Rank among Shaver Lake patches</span>
-            <span className="val">{pc == null ? "–" : `${pc.toFixed(0)}th percentile (higher = more likely)`}</span>
-          </div>
-          <div className="kv">
-            <span>Condition index</span>
-            <span className="val">
-              {idxNow == null ? NA : <><b>{idxNow.toFixed(0)} / 100</b>{bandNow && <Pill text={bandNow} color={BAND_COLORS[bandNow] ?? "#BDBDBD"} />}</>}
-            </span>
-          </div>
-          <div className="kv">
-            <span>NDVI / NDMI</span>
-            <span className="val">{fmt(s?.ndvi[p.frameIndex], 2)} / {fmt(s?.ndmi[p.frameIndex], 2)}</span>
-          </div>
-          <div className="kv">
-            <span>5-summer trend</span>
-            <span className="val">
-              <Sparkline values={d.history.map((h) => h.health_index)} />
-              <div><b>{ARROWS[d.trend_label] ?? "–"} {d.trend_label}</b></div>
-              <div className="muted">{d.trend_slope == null ? NA : `${d.trend_slope} points per year`} | context only</div>
-            </span>
+          <div className="chips">
+            <span className="chip2">{d.burn_status}</span>
+            <span className="chip2">quality {d.data_quality}</span>
+            {frame && <span className="chip2 acc">{frame.label.replace(/ \(.*\)/, "")}</span>}
           </div>
 
-          <h2>Over time</h2>
-          <div className="seg" style={{ flexWrap: "wrap", marginBottom: 6 }}>
+          <div className="stats">
+            <div className="stat" title="Relative likelihood that USFS aerial surveys would map tree mortality here. P = rank among Shaver Lake patches.">
+              <div className="label">Mortality</div>
+              <div className="num">{fmt(lk, 3)}</div>
+              <div className="sub">
+                {frame?.season !== "summer" ? "summer only"
+                  : lk == null ? "not scored"
+                  : <>{band && <Pill text={band} color={MORT_COLORS[band]} />}{pc != null && <span className="mono">P{pc.toFixed(0)}</span>}</>}
+              </div>
+            </div>
+            <div className="stat" title="Greenness and moisture compared with unburned forest in the area (0-100).">
+              <div className="label">Condition</div>
+              <div className="num">{idxNow == null ? "–" : idxNow.toFixed(0)}<small>/100</small></div>
+              <div className="sub">{bandNow && <Pill text={bandNow} color={BAND_COLORS[bandNow] ?? "#BDBDBD"} />}</div>
+            </div>
+            <div className="stat" title="Greenness (vegetation index)">
+              <div className="label">NDVI</div>
+              <div className="num">{fmt(s?.ndvi[p.frameIndex], 2)}</div>
+            </div>
+            <div className="stat" title="Canopy moisture index">
+              <div className="label">NDMI</div>
+              <div className="num">{fmt(s?.ndmi[p.frameIndex], 2)}</div>
+            </div>
+          </div>
+
+          <div className="trend" title="Greenness trend over five summers relative to similar patches. Context only.">
+            <div>
+              <div className="label" style={{ margin: 0 }}>5-summer trend</div>
+              <div className="mono">{ARROWS[d.trend_label] ?? "–"} {d.trend_label.replace(" vs peers", "")}</div>
+              <div className="muted">{d.trend_slope == null ? "" : `${d.trend_slope} pts/yr`}</div>
+            </div>
+            <Sparkline values={d.history.map((h) => h.health_index)} />
+          </div>
+
+          <div className="label">Over time</div>
+          <div className="seg" style={{ marginBottom: 6 }}>
             {SERIES.map((x) => (
               <button key={x.key} className={which === x.key ? "on" : ""} onClick={() => setWhich(x.key)}>{x.label}</button>
             ))}
           </div>
-          {s ? <LineChart frames={p.frames} values={s[chosen.key]} current={p.frameIndex} digits={chosen.digits} />
-             : <p className="muted">{NA}</p>}
-          <p className="muted">Filled dots are summers, hollow dots experimental seasonal frames. Mortality exists for summers only.</p>
+          {s ? <LineChart frames={p.frames} values={s[chosen.key]} current={p.frameIndex} digits={chosen.digits} /> : <p className="muted">–</p>}
 
-          <h2>Live window</h2>
-          {live ? (
-            <>
-              <div className="kv"><span>Window</span><span className="val">{live.window_start} to {live.window_end}</span></div>
-              <div className="kv"><span>Condition index</span><span className="val">{live.health_index == null ? NA : `${live.health_index} / 100`} {live.health_band}</span></div>
-              <div className="kv"><span>NDVI / NDMI</span><span className="val">{fmt(live.ndvi, 2)} / {fmt(live.ndmi, 2)}</span></div>
-              <div className="kv"><span>Clear observations / quality</span><span className="val">{live.obs_count ?? NA} / {live.data_quality}</span></div>
-              <div className="kv"><span>Mortality (latest completed summer)</span>
-                <span className="val">{live.mortality_likelihood == null ? (live.model_status ?? NA) : `${live.mortality_likelihood.toFixed(3)} (${live.mortality_band})`}</span></div>
-              <p className="muted">{live.note}</p>
-              {live.model_note && <p className="muted">{live.model_note}</p>}
-            </>
-          ) : <p className="muted">Live values unavailable.</p>}
+          <details className="more">
+            <summary>LIVE WINDOW</summary>
+            {live ? (
+              <>
+                <div className="kv"><span>Window</span><span className="mono">{live.window_start} → {live.window_end}</span></div>
+                <div className="kv"><span>Condition</span><span className="mono">{live.health_index ?? "–"} {live.health_band}</span></div>
+                <div className="kv"><span>NDVI / NDMI</span><span className="mono">{fmt(live.ndvi, 2)} / {fmt(live.ndmi, 2)}</span></div>
+                <div className="kv"><span>Clear obs / quality</span><span className="mono">{live.obs_count ?? "–"} / {live.data_quality}</span></div>
+                <div className="kv"><span>Mortality (last summer)</span>
+                  <span className="mono">{live.mortality_likelihood == null ? (live.model_status ?? "–") : `${live.mortality_likelihood.toFixed(3)} ${live.mortality_band ?? ""}`}</span></div>
+              </>
+            ) : <p className="muted">Live values unavailable.</p>}
+          </details>
 
-          <h2>About this patch</h2>
-          <p style={{ fontSize: 13 }}>{d.explanation}</p>
-          <p className="muted">
-            Source: {d.source}. Condition model {d.model_version}.
-            {live?.mortality_model_version && <> Mortality model {live.mortality_model_version}, climate year {live.mortality_climate_year ?? NA} (latest available).</>}
-          </p>
-          <p className="muted">Condition and trend are context, not diagnoses or damage warnings. Mortality likelihood is relative to surveyed forest, not a real-world probability.</p>
+          <details className="more">
+            <summary>ABOUT</summary>
+            <p style={{ lineHeight: 1.5 }}>{d.explanation}</p>
+            <p className="muted">Context, not a diagnosis or damage warning. Mortality is relative to surveyed forest, not a real-world probability.
+              {live?.mortality_model_version && ` Model ${live.mortality_model_version}, climate year ${live.mortality_climate_year ?? "–"} (latest available).`}</p>
+          </details>
         </>
       )}
     </div>
