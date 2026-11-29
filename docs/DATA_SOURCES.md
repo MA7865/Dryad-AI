@@ -127,8 +127,8 @@ M3's static table is `data/processed/patch_static_features.csv`.
   LANDFIRE/USGS EROS, DOI `10.5066/P1LJEZ3G`.
 - Slope: LF2020 Slope Degrees (`LF2020_SlpD_CONUS`) - degrees.
 - Aspect: LF2020 Aspect (`LF2020_Asp_CONUS`) - degrees from true north.
-- Fuel: LF2025 Scott and Burgan 40 fuel models
-  (`LF2025_FBFM40_CONUS`) - numeric FBFM40 codes.
+- Fuel: LF2024 Scott and Burgan 40 fuel models
+  (`LF2024_FBFM40_CONUS`) - numeric FBFM40 codes.
 
 All clipped rasters use native CRS EPSG:5070 (NAD83 / US Albers Conical Equal
 Area) with 30 m pixels. The grid is transformed from EPSG:4326 to EPSG:5070
@@ -155,6 +155,5 @@ python scripts/build_patch_static_features.py --dem <elev.tif> --slope <slopedeg
 
 - LF2020 topographic products: USGS/LANDFIRE; metadata states no use constraints.
   Source DOI: `https://doi.org/10.5066/P1LJEZ3G`.
-- LF2025 FBFM40: LANDFIRE/USGS; metadata explicitly marks the data
-  Creative Commons CC0 1.0 Universal / public domain:
-  `https://doi.org/10.5066/P1MAAYLC`.
+- LF2024 FBFM40: LANDFIRE/USGS; use the license and provenance in the
+  metadata bundled with the downloaded LF2024 product.

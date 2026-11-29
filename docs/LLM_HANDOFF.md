@@ -346,7 +346,7 @@ One folder per layer:
 - `LF2020_Elev_CONUS`
 - `LF2020_SlpD_CONUS`
 - `LF2020_Asp_CONUS`
-- `LF2025_FBFM40_CONUS`
+- `LF2024_FBFM40_CONUS`
 - `LF2025_CC_CONUS`
 - `LF2025_CH_CONUS`
 - `LF2025_CBH_CONUS`
@@ -373,7 +373,7 @@ Observed folder sizes are approximately:
 - `LF2020_Elev_CONUS`: 3.80 MB
 - `LF2020_SlpD_CONUS`: 3.42 MB
 - `LF2020_Asp_CONUS`: 3.44 MB
-- `LF2025_FBFM40_CONUS`: 3.47 MB
+- `LF2024_FBFM40_CONUS`: local file size not recorded
 - `LF2025_CC_CONUS`: 3.44 MB
 - `LF2025_CH_CONUS`: 3.46 MB
 - `LF2025_CBH_CONUS`: 3.57 MB
@@ -386,15 +386,13 @@ The static table currently uses:
 - Elevation = LF2020 Elevation mean in metres
 - Slope = LF2020 Slope Degrees mean in degrees
 - Aspect = LF2020 Aspect circular mean, excluding `-1` flat pixels
-- Fuel = most common LF2025 FBFM40 numeric code
+- Fuel = most common LF2024 FBFM40 numeric code
 
 Source/version/licensing:
 
 - LF2020 Elevation/Slope/Aspect: USGS/LANDFIRE LF 2020
 - Elevation DOI: `10.5066/P1LJEZ3G`
-- LF2025 FBFM40: USGS/LANDFIRE LF 2025
-- FBFM40 DOI: `10.5066/P1MAAYLC`
-- LF2025 metadata says Creative Commons CC0 1.0 / public domain
+- LF2024 FBFM40: USGS/LANDFIRE LF 2024; consult the downloaded product metadata
 
 The generated table is:
 

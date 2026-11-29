@@ -1,7 +1,7 @@
 """Colab/WSL-only exporter for M3 static 500 m features.
 
-Run in an environment with rasterio. It writes a plain CSV; it must not be
-run on the Windows host. It uses LF2020 topographic rasters and LF2025 FBFM40,
+Run in Colab or WSL with rasterio. It writes a plain CSV and does not require
+rasterio on the Windows host. It uses LF2020 topographic rasters and LF2024 FBFM40,
 and adds fuel_group and burnable_frac compatible with patch_static_features.csv.
 """
 from __future__ import annotations
@@ -12,6 +12,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_GRID = ROOT / "data" / "training" / "sierra_500m_grid.geojson"
 
 
 def fuel_group(code: float) -> str | None:
@@ -110,11 +113,12 @@ def export_static_features(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--grid", type=Path, required=True)
+    parser.add_argument("--grid", type=Path, default=DEFAULT_GRID)
     parser.add_argument("--elev", type=Path, required=True)
     parser.add_argument("--slope", type=Path, required=True)
     parser.add_argument("--aspect", type=Path, required=True)
-    parser.add_argument("--fuel", type=Path, required=True)
+    parser.add_argument("--fuel", type=Path, required=True,
+                        help="LANDFIRE LF2024 FBFM40 GeoTIFF")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     table = export_static_features(
