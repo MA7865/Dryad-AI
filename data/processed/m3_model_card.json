@@ -1,0 +1,138 @@
+{
+  "verdict": "rule-based index, not trained",
+  "chosen_model": "hist_gradient_boosting",
+  "splits": {
+    "train": {
+      "positives": 23161,
+      "episodes": 542,
+      "rows": 374275
+    },
+    "validation": {
+      "positives": 232,
+      "episodes": 83,
+      "rows": 63985
+    },
+    "test": {
+      "positives": 855,
+      "episodes": 144,
+      "rows": 137997
+    }
+  },
+  "validation_pr_auc": {
+    "logistic": 8.400785113534816e-06,
+    "hist_gradient_boosting": 9.503861588910902e-06,
+    "vpd_only": 8.280966676688434e-06
+  },
+  "test": {
+    "pr_auc_model": 1.7752096359047527e-05,
+    "pr_auc_vpd_only": 2.055920362791976e-05,
+    "base_rate": 1.2203037137569046e-05,
+    "relative_gain": -0.13653774337154442,
+    "gain_ci95": [
+      -2.6635928662642606e-05,
+      5.963588536589137e-06
+    ],
+    "precision_recall_model": {
+      "precision": 1.3742134595058204e-05,
+      "recall": 0.9082321872936874
+    },
+    "precision_recall_vpd_only": {
+      "precision": 1.352640908406308e-05,
+      "recall": 0.9753694581280788
+    },
+    "brier_model": 1.2203121878300024e-05,
+    "brier_no_fire": 1.2203037137569046e-05,
+    "calibration_ratio": 1.3805769611981387,
+    "calibration_rank_corr": 0.8060606060606059,
+    "calibration_bins": [
+      {
+        "predicted": 4.87e-06,
+        "observed": 2.81e-06
+      },
+      {
+        "predicted": 6.34e-06,
+        "observed": 1.071e-05
+      },
+      {
+        "predicted": 7.64e-06,
+        "observed": 9.29e-06
+      },
+      {
+        "predicted": 9.15e-06,
+        "observed": 9.37e-06
+      },
+      {
+        "predicted": 1.116e-05,
+        "observed": 1.196e-05
+      },
+      {
+        "predicted": 1.387e-05,
+        "observed": 8.61e-06
+      },
+      {
+        "predicted": 1.745e-05,
+        "observed": 1.627e-05
+      },
+      {
+        "predicted": 2.298e-05,
+        "observed": 2.234e-05
+      },
+      {
+        "predicted": 3.361e-05,
+        "observed": 1.924e-05
+      },
+      {
+        "predicted": 6.849e-05,
+        "observed": 2.029e-05
+      }
+    ]
+  },
+  "top_features": [
+    [
+      "wind_speed_ms",
+      6.482691793999964e-07
+    ],
+    [
+      "temp_c",
+      6.188409549516419e-07
+    ],
+    [
+      "vpd_kpa",
+      5.796924623952766e-07
+    ],
+    [
+      "elev_m",
+      3.7959401226544786e-07
+    ],
+    [
+      "fuel_timber_understory",
+      3.7452423711052436e-07
+    ],
+    [
+      "precip_prev_7d",
+      3.389563675255684e-07
+    ]
+  ],
+  "rule": {
+    "min_relative_gain": 0.1,
+    "calibration_ratio": [
+      0.5,
+      2.0
+    ],
+    "calibration_min_spearman": 0.8,
+    "bootstrap": 300
+  },
+  "limitations": [
+    "Relative model estimate, not a calibrated probability or a warning.",
+    "Labels are satellite detections: include false alarms and prescribed burns, miss small fires.",
+    "Trained in the Sierra Nevada outside Shaver Lake; 2020-2021 fires dominate training.",
+    "Training uses reanalysis weather; live scoring uses forecasts.",
+    "VPD is a daily dryness proxy (max temperature with min humidity).",
+    "Each 500 m square uses weather from the nearest 0.25-degree point."
+  ],
+  "versions": {
+    "scikit-learn": "1.6.1",
+    "pandas": "2.2.3",
+    "numpy": "2.4.6"
+  }
+}

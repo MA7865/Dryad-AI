@@ -442,3 +442,21 @@ python scripts/run_validation_slope.py "data/raw/<perimeter file>"
 - Claim: a simple wind-biased grid model reproduces the shape of some past fires better than a round fire of the same area (7 to 9 of 12), with a small average gain.
 - Do not claim: that it predicts how a new fire will spread, that k = 2 is a good setting (it was tuned on Goose only), that 1b is better than 1a, or that slope improves the model (on top of wind it did not; alone the gain was small and exploratory).
 - Everything above uses the final area, estimated ignition points and 10 km weather. Fuel and moisture are not modelled, and slope is a simple rule.
+
+## M3 ignition risk (Shaver Lake)
+
+**Status: rule-based index, not trained.** The trained model did not pass the go/no-go rule fixed before results.
+
+**Setup.** Sierra Nevada training region (Shaver Lake plus a 20 km buffer excluded), 500 m cells, May-Sep. Label: new satellite detection (VIIRS NOAA-20, nominal/high confidence), not a confirmed ignition. Weather: ERA5 daily via Open-Meteo at 82 points (0.25 degree), each square uses its nearest point. VPD uses daily max temperature and min humidity. Split: train 2018-2022, validation 2023 (model and threshold choice only), locked test 2024-2025.
+
+| Split | Positives | Fires | Sampled negatives |
+|---|---|---|---|
+| Train | 23,161 | 542 | 351,114 |
+| Validation | 232 | 83 | 63,753 |
+| Test | 855 | 144 | 137,142 |
+
+**Test result (PR-AUC).** Chance 1.22e-5; VPD-only 2.06e-5; HistGradientBoosting 1.78e-5. Relative gain -13.7% (needed at least +10%); 95% CI of the absolute gain [-2.66e-5, +5.96e-6] (needed above 0). Calibration check passed. Verdict: rule-based index.
+
+**Leakage and validity risks.** Rain uses previous days only. Model and threshold chosen on 2023, never on the test. The hard-negative cutoff comes from training years. Training and test use the same Sierra cells, so there is no spatial holdout. Episode linking (3 cells, 3 days) and the cap of 50 per fire episode are our own choices. Training uses reanalysis weather, live scoring uses forecasts. Fuel is LF2024, Shaver's table may be LF2025.
+
+**Limitations.** Relative index, not a calibrated probability or a warning. Labels include false alarms and prescribed burns and miss small fires. 2020-2021 fires dominate training. The test set has only 144 fires, so intervals are wide. About 60% of Shaver squares are low foothills the training region barely covers.
