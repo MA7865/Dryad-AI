@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ModelCard, PatchCollection, PatchDetail, StatusInfo, Timeline } from "./types";
+import type { ModelCard, PatchCollection, PatchDetail, StatusInfo, Timeline, VegCollection } from "./types";
 
 const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/$/, "");
 
@@ -42,6 +42,7 @@ export const api = {
   status: () => getJson<StatusInfo>("/api/v1/layers/forest-health/status"),
   modelCard: () => getJson<ModelCard>("/api/v1/layers/forest-health/model-card"),
   patch: (id: string) => getJson<PatchDetail>(`/api/v1/patches/${encodeURIComponent(id)}/forest-health`),
+  vegetation: () => getJson<VegCollection>("/api/v1/layers/vegetation"),
 };
 
 export interface AsyncState<T> {

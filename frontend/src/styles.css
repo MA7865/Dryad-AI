@@ -130,3 +130,4 @@ code { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,.
   .bottom, .bottom.shift { left: 12px; right: 12px; }
   .right { left: 12px; right: 12px; top: auto; bottom: 100px; width: auto; height: 50%; }
 }
+.chip2.warn { color: var(--warn); border-color: var(--warn); }

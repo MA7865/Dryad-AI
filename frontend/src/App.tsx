@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, useAsync } from "./data/dryadApi";
 import type { ApiError } from "./data/dryadApi";
 import ErrorBox from "./data/ErrorBox";
-import type { LayerProps, StatusInfo } from "./data/types";
-import { GREY, M1_LAYERS, diffColor, mix, valueAt } from "./layers/layerRegistry";
+import type { LayerProps, StatusInfo, VegProps } from "./data/types";
+import { GREY, LAYERS, computeVegStats, diffColor, mix, valueAt } from "./layers/layerRegistry";
 import type { LegendItem } from "./layers/layerRegistry";
 import LayerControls from "./layers/LayerControls";
 import type { Basemap } from "./layers/LayerControls";
@@ -44,7 +44,6 @@ export default function App() {
   const card = useAsync(() => api.modelCard(), []);
 
   const [mode, setMode] = useState<"history" | "live">("history");
-  const live = useAsync(() => api.layerLive(), [], mode === "live");
   const [layerId, setLayerId] = useState("condition");
   const [frameIdx, setFrameIdx] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -58,8 +57,20 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
   const [guide, setGuide] = useState(() => localStorage.getItem("dryad_guide_seen") !== "1");
+  const [vegWanted, setVegWanted] = useState(false);
 
+  const layer = LAYERS.find((l) => l.id === layerId) ?? LAYERS[0];
+  const isM2 = layer.module === "M2";
+  const isLive = mode === "live";
+
+  const live = useAsync(() => api.layerLive(), [], mode === "live");
   const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null);
+  const veg = useAsync(() => api.vegetation(), [], vegWanted);
+
+  // Load the M2 layer the first time it is needed (an M2 layer is selected or a patch is opened).
+  useEffect(() => {
+    if (isM2 || selectedId) setVegWanted(true);
+  }, [isM2, selectedId]);
 
   const frames = timeline.data?.frames ?? [];
   const firstSummer = Math.max(0, frames.findIndex((f) => f.season === "summer"));
@@ -86,11 +97,11 @@ export default function App() {
   }, [mode, live.error]);
 
   useEffect(() => {
-    if (!playing || compare.on || mode === "live" || frames.length === 0) return;
+    if (!playing || compare.on || mode === "live" || isM2 || frames.length === 0) return;
     const t = setInterval(() => setFrameIdx((i) => ((i ?? lastSummer) + 1) % frames.length), speedMs);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, speedMs, compare.on, mode, frames.length, lastSummer]);
+  }, [playing, speedMs, compare.on, mode, isM2, frames.length, lastSummer]);
 
   const staticById = useMemo(() => {
     const m = new Map<string, LayerProps>();
@@ -102,10 +113,15 @@ export default function App() {
     live.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
     return m;
   }, [live.data]);
+  const vegById = useMemo(() => {
+    const m = new Map<string, VegProps>();
+    veg.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
+    return m;
+  }, [veg.data]);
+  const vegStats = useMemo(() => (veg.data ? computeVegStats(veg.data.features) : undefined), [veg.data]);
 
-  const layer = M1_LAYERS.find((l) => l.id === layerId) ?? M1_LAYERS[0];
   const liveFirst = live.data?.features[0]?.properties;
-  const isLive = mode === "live";
+  const vegFirst = veg.data?.features[0]?.properties;
 
   const colorOf = useMemo(() => {
     const tl = timeline.data;
@@ -118,7 +134,10 @@ export default function App() {
         liveProps: liveById.get(id),
         staticProps: staticById.get(id),
         live: isLive && layer.id !== "trend",
+        veg: vegById.get(id),
+        vegStats,
       };
+      if (isM2) return layer.color(ctx);
       let color: string;
       if (compare.on && !isLive) {
         const a = series?.health_index[compare.a] ?? null;
@@ -130,11 +149,13 @@ export default function App() {
       if (dimLow && valueAt(ctx, "data_quality") === "limited") color = mix(color, "#FFFFFF", 0.55);
       return color;
     };
-  }, [timeline.data, geometry.data, idx, layer, compare, isLive, dimLow, liveById, staticById]);
+  }, [timeline.data, geometry.data, idx, layer, isM2, compare, isLive, dimLow, liveById, staticById, vegById, vegStats]);
 
-  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-"].join("|");
+  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-", veg.data ? "V" : "-"].join("|");
 
-  const windowText = isLive
+  const windowText = isM2
+    ? vegFirst ? `${vegFirst.window_start ?? ""} → ${vegFirst.window_end ?? ""}` : ""
+    : isLive
     ? liveFirst ? `${liveFirst.window_start} → ${liveFirst.window_end}` : ""
     : compare.on ? `${frames[compare.a]?.label ?? ""} → ${frames[compare.b]?.label ?? ""}`
     : frames[idx] ? `${frames[idx].window[0]} → ${frames[idx].window[1]}` : "";
@@ -154,6 +175,13 @@ export default function App() {
     ) : <div className="note" title="Condition is relative to unburned patches in the same window. The mortality score applies to the latest completed summer.">{windowText}</div>
   ) : null;
 
+  const vegNote = isM2 ? (
+    veg.loading && !veg.data ? <div className="note">Loading M2 layer…</div>
+    : veg.error ? <ErrorBox title="M2 layer failed" error={veg.error} onRetry={veg.reload} />
+    : null
+  ) : null;
+
+  const legendItems = compare.on && !isLive && !isM2 ? COMPARE_LEGEND : layer.legendFor ? layer.legendFor(vegStats) : layer.legend;
   const chip = statusChip(status.data, status.error);
   const cutoffs = card.data?.bands ? { elevated: card.data.bands.elevated, high: card.data.bands.high } : undefined;
 
@@ -182,17 +210,17 @@ export default function App() {
 
       <div className="hud-top">
         <button className="ghost menu-btn" onClick={() => setMenu(!menu)}>Layers</button>
-        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE · M1</span></div>
+        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE</span></div>
         <span className="spacer" />
         <span className={`dot ${chip.tone}`} title={chip.title} />
         <span className="mono small" title={chip.title}>{chip.text}</span>
-        <button className="ghost" onClick={() => setDrawer(true)} title="How the scores were built and tested">Model</button>
+        <button className="ghost" onClick={() => setDrawer(true)} title="How the M1 scores were built and tested">Model</button>
         <button className="ghost" onClick={() => setGuide(true)} title="Quick tour">?</button>
       </div>
 
       <aside className={`left glass ${menu ? "open" : ""}`}>
         <LayerControls
-          layers={M1_LAYERS}
+          layers={LAYERS}
           layerId={layerId}
           onLayer={setLayerId}
           mode={mode}
@@ -205,15 +233,23 @@ export default function App() {
           onDimLow={setDimLow}
           showBurned={showBurned}
           onShowBurned={setShowBurned}
-          legend={compare.on && !isLive ? COMPARE_LEGEND : layer.legend}
+          legend={legendItems}
           legendNote={layer.legendNote}
           liveNote={liveNote}
-          compareOn={compare.on && !isLive}
+          vegNote={vegNote}
+          staticNote={isM2 ? "M2 layers show one summer only" : null}
+          compareOn={compare.on && !isLive && !isM2}
         />
       </aside>
 
       <div className={`bottom glass ${selectedId ? "shift" : ""}`}>
-        {timeline.error ? (
+        {isM2 ? (
+          <div className="tl">
+            <span className="frame">M2 · SUMMER {vegFirst?.year ?? ""}</span>
+            <span className="muted mono">{windowText}</span>
+            <span className="exp" title="M2 layers are precomputed for one summer. The anomaly flag is an exploratory statistical detector, not a diagnosis.">EXP</span>
+          </div>
+        ) : timeline.error ? (
           <ErrorBox title="Could not load the timeline" error={timeline.error} onRetry={timeline.reload} />
         ) : timeline.data ? (
           <TimelineControls
@@ -246,6 +282,8 @@ export default function App() {
             frames={frames}
             frameIndex={idx}
             cutoffs={cutoffs}
+            veg={vegById.get(selectedId)}
+            vegState={veg.error ? "error" : veg.data ? "ready" : "loading"}
             onClose={() => setSelectedId(null)}
           />
         </aside>
