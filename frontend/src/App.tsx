@@ -107,6 +107,20 @@ export default function App() {
   const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null && !isRisk);
   const veg = useAsync(() => api.vegetation(), [], vegWanted);
 
+  // M3 baseline layer, then the what-if scenario on top of it.
+  const risk = useAsync(() => api.risk(), [], isRisk);
+  const scen = useAsync(() => api.riskScenario(scenario as ScenarioInput), [scenario], isRisk && scenario !== null);
+  const riskData = scenario && !scen.loading && !scen.error && scen.data ? scen.data : risk.data;
+  const allOneBand = !!(isRisk && riskData && riskData.features.length > 0 &&
+    new Set(riskData.features.map((f) => f.properties.risk_band)).size === 1);
+  const legendNote = allOneBand && layer.id === "risk"
+    ? layer.legendNote + " Every patch currently falls in the same band; Risk rank shows relative differences."
+    : layer.legendNote;
+
+  // M4 overlays, fetched only when switched on.
+  const perims = useAsync(() => api.perimeters(), [], showPerims);
+  const fires = useAsync(() => api.firesActive(), [], showFires);
+
   useEffect(() => {
     if (isM2) setVegWanted(true);
   }, [isM2]);
