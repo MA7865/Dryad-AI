@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ModelCard, PatchCollection, PatchDetail, StatusInfo, Timeline } from "./types";
+import type {
+  ModelCard,
+  OverlayCollection,
+  PatchCollection,
+  PatchDetail,
+  RiskCollection,
+  RouteWaypoint,
+  RoutingResult,
+  ScenarioInput,
+  StatusInfo,
+  Timeline,
+} from "./types";
 
 const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/$/, "");
 
@@ -35,6 +46,30 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(path, 0, "Cannot reach the API. Is the backend running (uvicorn backend.app.main:app --reload)?");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const responseBody = await res.json();
+      detail = typeof responseBody.detail === "string" ? responseBody.detail : JSON.stringify(responseBody.detail ?? responseBody);
+    } catch {
+      /* keep the status text */
+    }
+    throw new ApiError(path, res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
   layerSummer: () => getJson<PatchCollection>("/api/v1/layers/forest-health"),
   layerLive: () => getJson<PatchCollection>("/api/v1/layers/forest-health?period=live"),
@@ -42,6 +77,21 @@ export const api = {
   status: () => getJson<StatusInfo>("/api/v1/layers/forest-health/status"),
   modelCard: () => getJson<ModelCard>("/api/v1/layers/forest-health/model-card"),
   patch: (id: string) => getJson<PatchDetail>(`/api/v1/patches/${encodeURIComponent(id)}/forest-health`),
+  routingPatch: (lat: number, lon: number) =>
+    getJson<RouteWaypoint>(`/api/v1/routing/patch?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`),
+  route: (body: {
+    start_patch_id: string;
+    end_patch_id: string;
+    scenario: { delta_temp_c: number; delta_wind_pct: number; delta_precip_pct: number };
+  }) => postJson<RoutingResult>("/api/v1/routing/route", body),
+
+  // M3: rule-based ignition risk index and what-if scenario
+  risk: () => getJson<RiskCollection>("/api/v1/layers/ignition-risk"),
+  riskScenario: (scenario: ScenarioInput) => postJson<RiskCollection>("/api/v1/simulations/weather", scenario),
+
+  // M4: observed detections and historical perimeters
+  firesActive: () => getJson<OverlayCollection>("/api/v1/fires/active"),
+  perimeters: () => getJson<OverlayCollection>("/api/v1/fires/perimeters"),
 };
 
 export interface AsyncState<T> {

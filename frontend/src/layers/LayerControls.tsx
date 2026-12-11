@@ -9,6 +9,7 @@ interface Props {
   onLayer: (id: string) => void;
   mode: "history" | "live";
   onMode: (m: "history" | "live") => void;
+  showMode?: boolean;
   opacity: number;
   onOpacity: (v: number) => void;
   basemap: Basemap;
@@ -23,21 +24,33 @@ interface Props {
   compareOn: boolean;
 }
 
-const SHORT: Record<string, string> = { condition: "Condition", mortality: "Mortality", trend: "Trend" };
+const SHORT: Record<string, string> = {
+  condition: "Condition",
+  mortality: "Mortality",
+  trend: "Trend",
+  risk: "Ignition risk",
+  "risk-rank": "Risk rank",
+  "risk-change": "Risk change",
+};
 
 export default function LayerControls(p: Props) {
+  const showMode = p.showMode !== false;
   return (
     <div className="stack">
-      <div className="seg two">
-        <button className={p.mode === "history" ? "on" : ""} onClick={() => p.onMode("history")} title="Browse past summers and seasons">History</button>
-        <button className={p.mode === "live" ? "on" : ""} onClick={() => p.onMode("live")} title="Latest 30 days of satellite data">Live</button>
-      </div>
-      {p.liveNote}
+      {showMode && (
+        <>
+          <div className="seg two">
+            <button className={p.mode === "history" ? "on" : ""} onClick={() => p.onMode("history")} title="Browse past summers and seasons">History</button>
+            <button className={p.mode === "live" ? "on" : ""} onClick={() => p.onMode("live")} title="Latest 30 days of satellite data">Live</button>
+          </div>
+          {p.liveNote}
+        </>
+      )}
 
       <div className="label">Layer</div>
       <div className="layers">
         {p.layers.map((l) => (
-          <button key={l.id} className={`layerbtn ${p.layerId === l.id && !p.compareOn ? "on" : ""}`} onClick={() => p.onLayer(l.id)} title={l.blurb}>
+          <button key={l.id} className={`layerbtn ${p.layerId === l.id && !p.compareOn ? "on" : ""}`} onClick={() => p.onLayer(l.id)} title={`${l.module}: ${l.blurb}`}>
             {SHORT[l.id] ?? l.label}
           </button>
         ))}
@@ -66,7 +79,7 @@ export default function LayerControls(p: Props) {
         <label className="check" title="Mostly patches with under 50% tree cover"><input type="checkbox" checked={p.dimLow} onChange={(e) => p.onDimLow(e.target.checked)} />Dim low-quality patches</label>
       </details>
 
-      <div className="soon">M2 · M3 · M4 <span>soon</span></div>
+      <div className="soon">M2 <span>soon</span></div>
     </div>
   );
 }

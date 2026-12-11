@@ -110,3 +110,82 @@ export interface StatusInfo {
 }
 
 export type ModelCard = any;
+
+export interface RouteWaypoint {
+  patch_id: string;
+  center_lon: number;
+  center_lat: number;
+}
+
+export interface RouteFeature {
+  type: "Feature";
+  geometry: { type: "LineString"; coordinates: [number, number][] };
+  properties: {
+    route_type: "shortest" | "safest";
+    distance_m: number;
+    mean_risk: number;
+    patch_ids: string[];
+  };
+}
+
+export interface RoutingResult {
+  type: "FeatureCollection";
+  routes: { shortest: RouteFeature; safest: RouteFeature };
+  comparison: {
+    extra_distance_pct: number;
+    risk_reduction_pct: number;
+    shortest_mean_risk: number;
+    safest_mean_risk: number;
+    shortest_distance_m: number;
+    safest_distance_m: number;
+    active_fire_detour: boolean;
+  };
+  notes: string[];
+}
+
+// ---------- M3 ignition risk (rule-based index) ----------
+
+export interface RiskProps {
+  patch_id: string;
+  risk_score: number | null;
+  risk_percentile: number | null;
+  risk_band: string;
+  top_drivers: unknown[];
+  model_status: string;
+  model_note: string;
+  model_version: string;
+  source: string;
+  data_kind: string;
+  data_quality: string;
+  warnings: string[];
+  valid_at: string;
+  vpd_kpa: number | null;
+  wind_speed_ms: number | null;
+  baseline_risk_score: number | null;
+  risk_change: number | null;
+  scenario: unknown | null;
+}
+
+export interface RiskFeature {
+  type: "Feature";
+  geometry: any;
+  properties: RiskProps;
+}
+
+export interface RiskCollection {
+  type: "FeatureCollection";
+  features: RiskFeature[];
+}
+
+export interface ScenarioInput {
+  delta_temp_c: number;
+  delta_wind_pct: number;
+  delta_precip_pct: number;
+}
+
+// ---------- M4 overlays (observed detections, historical perimeters) ----------
+
+export interface OverlayCollection {
+  type: "FeatureCollection";
+  features: any[];
+}

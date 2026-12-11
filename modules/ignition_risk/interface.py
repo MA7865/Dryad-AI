@@ -20,7 +20,6 @@ from modules.ignition_risk.weather_provider import FixtureWeatherProvider, Weath
 from modules.shared.grid import load_grid, reload_data as reload_grid
 
 ROOT = Path(__file__).resolve().parents[2]
-TRAINING_STATIC_PATH = ROOT / "data" / "training" / "m3_static_features.csv"
 SHAVER_STATIC_PATH = ROOT / "data" / "processed" / "patch_static_features.csv"
 MODEL_NOTE = (
     "Relative estimated chance of a new satellite-detected fire in a 500 m "
@@ -80,7 +79,7 @@ def _valid_at(value: str | datetime | None) -> str:
 
 @lru_cache(maxsize=1)
 def _load_static_features() -> pd.DataFrame:
-    source = TRAINING_STATIC_PATH if TRAINING_STATIC_PATH.exists() else SHAVER_STATIC_PATH
+    source = SHAVER_STATIC_PATH
     if not source.exists():
         raise FileNotFoundError(f"M3 static features not found: {source}")
     table = pd.read_csv(source)

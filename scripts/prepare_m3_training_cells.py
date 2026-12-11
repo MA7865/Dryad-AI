@@ -9,6 +9,7 @@ import argparse
 from pathlib import Path
 
 import geopandas as gpd
+from matplotlib.pyplot import grid
 import pandas as pd
 from shapely.ops import unary_union
 
@@ -53,11 +54,14 @@ def filter_training_cells(
     missing_features = merged["fuel_model"].isna() | merged["elev_m"].isna()
     usable = merged.loc[~outside & ~missing_features].copy()
 
-    is_shaver = usable["is_shaver"].fillna(False).astype(bool)
+    grid_is_shaver = grid["is_shaver"].fillna(False).astype(bool)
+
     shaver_geometry = unary_union(
-        usable.loc[is_shaver].to_crs(METRIC_CRS).geometry
+    grid.loc[grid_is_shaver].to_crs(METRIC_CRS).geometry
     )
     shaver_buffer = shaver_geometry.buffer(buffer_m)
+
+    is_shaver = usable["is_shaver"].fillna(False).astype(bool)
 
     metric = usable.to_crs(METRIC_CRS)
     in_buffer = metric.geometry.intersects(shaver_buffer)

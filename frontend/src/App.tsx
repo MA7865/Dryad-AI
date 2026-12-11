@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, useAsync } from "./data/dryadApi";
-import type { ApiError } from "./data/dryadApi";
+import { ApiError } from "./data/dryadApi";
 import ErrorBox from "./data/ErrorBox";
-import type { LayerProps, StatusInfo } from "./data/types";
-import { GREY, M1_LAYERS, diffColor, mix, valueAt } from "./layers/layerRegistry";
+import type { LayerProps, RiskProps, ScenarioInput, StatusInfo } from "./data/types";
+import { GREY, M1_LAYERS, M3_LAYERS, diffColor, mix, valueAt } from "./layers/layerRegistry";
 import type { LegendItem } from "./layers/layerRegistry";
 import LayerControls from "./layers/LayerControls";
 import type { Basemap } from "./layers/LayerControls";
@@ -13,6 +13,13 @@ import type { CompareState } from "./timeline/TimelineControls";
 import PatchDetails from "./patches/PatchDetails";
 import ModelCardPanel from "./model/ModelCardPanel";
 import Guide from "./Guide";
+import SafeRoutePanel from "./routing/SafeRoutePanel";
+import ScenarioPanel from "./risk/ScenarioPanel";
+import RiskDetails from "./risk/RiskDetails";
+import OverlayControls from "./overlays/OverlayControls";
+import type { RouteWaypoint, RoutingResult } from "./data/types";
+
+const ALL_LAYERS = [...M1_LAYERS, ...M3_LAYERS];
 
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
@@ -58,8 +65,35 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
   const [guide, setGuide] = useState(() => localStorage.getItem("dryad_guide_seen") !== "1");
+  const [routingOpen, setRoutingOpen] = useState(false);
+  const [routePoints, setRoutePoints] = useState<{ start: RouteWaypoint | null; end: RouteWaypoint | null }>({ start: null, end: null });
+  const [routeResult, setRouteResult] = useState<RoutingResult | null>(null);
+  const [routeSnapError, setRouteSnapError] = useState<string | null>(null);
 
-  const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null);
+  // M3 / M4 state
+  const [scenario, setScenario] = useState<ScenarioInput | null>(null);
+  const [showPerims, setShowPerims] = useState(false);
+  const [showFires, setShowFires] = useState(false);
+  const [perimFrom, setPerimFrom] = useState(0);
+
+  const layer = ALL_LAYERS.find((l) => l.id === layerId) ?? M1_LAYERS[0];
+  const isRisk = layer.module === "M3";
+
+  const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null && !isRisk);
+
+  // M3 baseline layer, then the what-if scenario on top of it.
+  const risk = useAsync(() => api.risk(), [], isRisk);
+  const scen = useAsync(() => api.riskScenario(scenario as ScenarioInput), [scenario], isRisk && scenario !== null);
+  const riskData = scenario && !scen.loading && !scen.error && scen.data ? scen.data : risk.data;
+  const allOneBand = !!(isRisk && riskData && riskData.features.length > 0 &&
+    new Set(riskData.features.map((f) => f.properties.risk_band)).size === 1);
+  const legendNote = allOneBand
+    ? layer.legendNote + " Every patch currently falls in the same band, so use Risk rank to compare patches."
+    : layer.legendNote;
+
+  // M4 overlays, fetched only when switched on.
+  const perims = useAsync(() => api.perimeters(), [], showPerims);
+  const fires = useAsync(() => api.firesActive(), [], showFires);
 
   const frames = timeline.data?.frames ?? [];
   const firstSummer = Math.max(0, frames.findIndex((f) => f.season === "summer"));
@@ -102,8 +136,18 @@ export default function App() {
     live.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
     return m;
   }, [live.data]);
+  const riskById = useMemo(() => {
+    const m = new Map<string, RiskProps>();
+    riskData?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
+    return m;
+  }, [riskData]);
 
-  const layer = M1_LAYERS.find((l) => l.id === layerId) ?? M1_LAYERS[0];
+  // Bumps whenever new risk data arrives so the map recolours.
+  const [riskStamp, setRiskStamp] = useState(0);
+  useEffect(() => {
+    setRiskStamp((s) => s + 1);
+  }, [riskData]);
+
   const liveFirst = live.data?.features[0]?.properties;
   const isLive = mode === "live";
 
@@ -117,22 +161,25 @@ export default function App() {
         series,
         liveProps: liveById.get(id),
         staticProps: staticById.get(id),
-        live: isLive && layer.id !== "trend",
+        riskProps: riskById.get(id),
+        live: !isRisk && isLive && layer.id !== "trend",
       };
       let color: string;
-      if (compare.on && !isLive) {
+      if (isRisk) {
+        color = layer.color(ctx);
+      } else if (compare.on && !isLive) {
         const a = series?.health_index[compare.a] ?? null;
         const b = series?.health_index[compare.b] ?? null;
         color = diffColor(a == null || b == null ? null : b - a);
       } else {
         color = layer.color(ctx);
       }
-      if (dimLow && valueAt(ctx, "data_quality") === "limited") color = mix(color, "#FFFFFF", 0.55);
+      if (!isRisk && dimLow && valueAt(ctx, "data_quality") === "limited") color = mix(color, "#FFFFFF", 0.55);
       return color;
     };
-  }, [timeline.data, geometry.data, idx, layer, compare, isLive, dimLow, liveById, staticById]);
+  }, [timeline.data, geometry.data, idx, layer, compare, isLive, isRisk, dimLow, liveById, staticById, riskById]);
 
-  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-"].join("|");
+  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-", riskStamp].join("|");
 
   const windowText = isLive
     ? liveFirst ? `${liveFirst.window_start} → ${liveFirst.window_end}` : ""
@@ -143,6 +190,26 @@ export default function App() {
     if (c.on && !compare.on) setCompare({ on: true, a: firstSummer, b: lastSummer });
     else setCompare(c);
     if (c.on) setPlaying(false);
+  };
+
+  const onRoutePoint = async (lat: number, lon: number) => {
+    try {
+      const point = await api.routingPatch(lat, lon);
+      setRouteSnapError(null);
+      setRouteResult(null);
+      setRoutePoints((current) => {
+        if (!current.start || current.end) return { start: point, end: null };
+        return { ...current, end: point };
+      });
+    } catch (reason) {
+      setRouteSnapError(reason instanceof ApiError ? reason.detail : String(reason));
+    }
+  };
+
+  const clearRoute = () => {
+    setRoutePoints({ start: null, end: null });
+    setRouteResult(null);
+    setRouteSnapError(null);
   };
 
   const liveNote = isLive ? (
@@ -174,6 +241,15 @@ export default function App() {
             showBurned={showBurned}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            routingActive={routingOpen}
+            routePoints={routePoints}
+            routeResult={routeResult}
+            onRoutePoint={onRoutePoint}
+            perimeters={perims.data}
+            fires={fires.data}
+            showPerimeters={showPerims}
+            showFires={showFires}
+            perimFromYear={perimFrom}
           />
         ) : (
           <div className="loading">LOADING PATCHES…</div>
@@ -182,21 +258,39 @@ export default function App() {
 
       <div className="hud-top">
         <button className="ghost menu-btn" onClick={() => setMenu(!menu)}>Layers</button>
-        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE · M1</span></div>
+        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE · {layer.module}</span></div>
         <span className="spacer" />
         <span className={`dot ${chip.tone}`} title={chip.title} />
         <span className="mono small" title={chip.title}>{chip.text}</span>
         <button className="ghost" onClick={() => setDrawer(true)} title="How the scores were built and tested">Model</button>
+        <button className={`ghost ${routingOpen ? "on" : ""}`} onClick={() => {
+          const opening = !routingOpen;
+          setRoutingOpen(opening);
+          if (opening) setSelectedId(null);
+          else clearRoute();
+        }} title="Plan a risk-aware route">Route</button>
         <button className="ghost" onClick={() => setGuide(true)} title="Quick tour">?</button>
       </div>
 
+      {routingOpen && (
+        <SafeRoutePanel
+          start={routePoints.start}
+          end={routePoints.end}
+          onClear={clearRoute}
+          onClose={() => { setRoutingOpen(false); clearRoute(); }}
+          onResult={setRouteResult}
+        />
+      )}
+      {routingOpen && routeSnapError && <div className="safe-route-error errorbox">{routeSnapError}</div>}
+
       <aside className={`left glass ${menu ? "open" : ""}`}>
         <LayerControls
-          layers={M1_LAYERS}
+          layers={ALL_LAYERS}
           layerId={layerId}
           onLayer={setLayerId}
           mode={mode}
           onMode={(m) => { setMode(m); if (m === "live") setPlaying(false); }}
+          showMode={!isRisk}
           opacity={opacity}
           onOpacity={setOpacity}
           basemap={basemap}
@@ -205,49 +299,84 @@ export default function App() {
           onDimLow={setDimLow}
           showBurned={showBurned}
           onShowBurned={setShowBurned}
-          legend={compare.on && !isLive ? COMPARE_LEGEND : layer.legend}
-          legendNote={layer.legendNote}
-          liveNote={liveNote}
-          compareOn={compare.on && !isLive}
+          legend={compare.on && !isLive && !isRisk ? COMPARE_LEGEND : layer.legend}
+          legendNote={legendNote}
+          liveNote={isRisk ? null : liveNote}
+          compareOn={compare.on && !isLive && !isRisk}
+        />
+        {isRisk && risk.error && <ErrorBox title="Could not load ignition risk" error={risk.error} onRetry={risk.reload} />}
+        {isRisk && (
+          <ScenarioPanel
+            active={scenario !== null && !scen.error && !!scen.data}
+            busy={scenario !== null && scen.loading}
+            error={scen.error}
+            onApply={setScenario}
+            onReset={() => setScenario(null)}
+          />
+        )}
+        <OverlayControls
+          showPerimeters={showPerims}
+          onPerimeters={setShowPerims}
+          fromYear={perimFrom}
+          onFromYear={setPerimFrom}
+          perimLoading={perims.loading}
+          perimError={perims.error}
+          perimCount={perims.data ? perims.data.features.length : null}
+          showFires={showFires}
+          onFires={setShowFires}
+          fireLoading={fires.loading}
+          fireError={fires.error}
+          fireCount={fires.data ? fires.data.features.length : null}
         />
       </aside>
 
-      <div className={`bottom glass ${selectedId ? "shift" : ""}`}>
-        {timeline.error ? (
-          <ErrorBox title="Could not load the timeline" error={timeline.error} onRetry={timeline.reload} />
-        ) : timeline.data ? (
-          <TimelineControls
-            frames={frames}
-            index={idx}
-            onIndex={setFrameIdx}
-            playing={playing}
-            onPlaying={setPlaying}
-            speedMs={speedMs}
-            onSpeed={setSpeedMs}
-            compare={compare}
-            onCompare={onCompare}
-            notes={timeline.data.notes}
-            windowText={windowText}
-            live={isLive}
-          />
-        ) : (
-          <span className="muted mono">LOADING TIMELINE…</span>
-        )}
-      </div>
+      {!isRisk && (
+        <div className={`bottom glass ${selectedId ? "shift" : ""}`}>
+          {timeline.error ? (
+            <ErrorBox title="Could not load the timeline" error={timeline.error} onRetry={timeline.reload} />
+          ) : timeline.data ? (
+            <TimelineControls
+              frames={frames}
+              index={idx}
+              onIndex={setFrameIdx}
+              playing={playing}
+              onPlaying={setPlaying}
+              speedMs={speedMs}
+              onSpeed={setSpeedMs}
+              compare={compare}
+              onCompare={onCompare}
+              notes={timeline.data.notes}
+              windowText={windowText}
+              live={isLive}
+            />
+          ) : (
+            <span className="muted mono">LOADING TIMELINE…</span>
+          )}
+        </div>
+      )}
 
       {selectedId && (
         <aside className="right glass">
-          <PatchDetails
-            patchId={selectedId}
-            detail={detail.data}
-            error={detail.error}
-            onRetry={detail.reload}
-            series={timeline.data?.patches[selectedId]}
-            frames={frames}
-            frameIndex={idx}
-            cutoffs={cutoffs}
-            onClose={() => setSelectedId(null)}
-          />
+          {isRisk ? (
+            <RiskDetails
+              patchId={selectedId}
+              props={riskById.get(selectedId) ?? null}
+              loading={risk.loading || scen.loading}
+              onClose={() => setSelectedId(null)}
+            />
+          ) : (
+            <PatchDetails
+              patchId={selectedId}
+              detail={detail.data}
+              error={detail.error}
+              onRetry={detail.reload}
+              series={timeline.data?.patches[selectedId]}
+              frames={frames}
+              frameIndex={idx}
+              cutoffs={cutoffs}
+              onClose={() => setSelectedId(null)}
+            />
+          )}
         </aside>
       )}
 

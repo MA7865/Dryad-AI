@@ -16,6 +16,31 @@ from shapely.geometry import box
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GRID = ROOT / "data" / "training" / "sierra_500m_grid.geojson"
 FUEL_CLASS_COUNT = 204 - 91 + 1
+
+# Explicit FBFM40 fuel codes recognised by our fuel_group mapping.
+VALID_FUEL_CODES = (
+    list(range(91, 100))    # Slash
+    + list(range(101, 110)) # Grass
+    + list(range(121, 125)) # Grass-shrub
+    + list(range(141, 150)) # Shrub
+    + list(range(161, 166)) # Timber understory
+    + list(range(181, 190)) # Timber litter
+    + list(range(201, 205)) # Urban / nonburnable
+)
+
+BURNABLE_FUEL_CODES = (
+    list(range(91, 100))
+    + list(range(101, 110))
+    + list(range(121, 125))
+    + list(range(141, 150))
+    + list(range(161, 166))
+    + list(range(181, 190))
+)
+
+BURNABLE_FUEL_INDICES = np.array(
+    [code - 91 for code in BURNABLE_FUEL_CODES],
+    dtype=np.intp,
+)
 TILE_SIZE = 512
 PROGRESS_EVERY = 10000
 
@@ -210,9 +235,11 @@ def export_static_features(
                 ).astype(np.uint64)
 
                 fuel_valid = (labels > 0) & np.isfinite(fuel_data)
+
                 if fuel.nodata is not None and not np.isnan(fuel.nodata):
                     fuel_valid &= fuel_data != fuel.nodata
-                fuel_valid &= (fuel_data >= 91) & (fuel_data <= 204)
+
+                fuel_valid &= np.isin(fuel_data, VALID_FUEL_CODES)
                 fuel_ids = labels[fuel_valid]
                 fuel_codes = fuel_data[fuel_valid].astype(np.int32) - 91
                 pair_keys, pair_counts = np.unique(
@@ -245,8 +272,10 @@ def export_static_features(
                 modal_code = int(np.argmax(counts)) + 91
                 record["fuel_model"] = modal_code
                 record["fuel_group"] = fuel_group(modal_code)
+                burnable_total = int(counts[BURNABLE_FUEL_INDICES].sum())
+
                 record["burnable_frac"] = round(
-                    float(counts[(101 - 91):].sum() / fuel_total), 6
+                    burnable_total / fuel_total, 6
                 )
                 record["fuel_source"] = fuel_tif.name
 
