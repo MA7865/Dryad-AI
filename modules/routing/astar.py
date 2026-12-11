@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import heapq
 import math
+from time import perf_counter
 
 
 def astar(
@@ -12,9 +13,11 @@ def astar(
     risk: dict[str, float],
     burned_fraction: dict[str, float] | None = None,
     blocked: set[str] | None = None,
-    a: float = 3.0,
+    a: float = 12.0,
     b: float = 2.0,
+    dijkstra: bool = False,
 ) -> dict:
+    started_at = perf_counter()
     centroids = graph["centroids"]
     neighbors = graph["neighbors"]
     if start_patch_id not in centroids or end_patch_id not in centroids:
@@ -31,6 +34,8 @@ def astar(
         raise ValueError(f"Risk score unavailable for patch_id: {start_patch_id}")
 
     def heuristic(patch_id: str) -> float:
+        if dijkstra:
+            return 0.0
         x1, y1 = centroids[patch_id]
         x2, y2 = centroids[end_patch_id]
         return math.hypot(x2 - x1, y2 - y1)
@@ -38,11 +43,13 @@ def astar(
     frontier = [(heuristic(start_patch_id), 0.0, start_patch_id)]
     previous: dict[str, str] = {}
     best_cost = {start_patch_id: 0.0}
+    nodes_expanded = 0
 
     while frontier:
         _, cost_so_far, current = heapq.heappop(frontier)
         if cost_so_far != best_cost.get(current):
             continue
+        nodes_expanded += 1
         if current == end_patch_id:
             break
         for edge in neighbors[current]:
@@ -58,7 +65,7 @@ def astar(
                 if burned_value is None or not math.isfinite(float(burned_value)):
                     raise ValueError(f"Burned fraction unavailable for patch_id: {neighbor}")
             step_cost = float(edge["distance_m"]) * (
-                1.0 + a * float(risk_value) + b * float(burned_value)
+                1.0 + a * float(risk_value) ** 2 + b * float(burned_value)
             )
             new_cost = cost_so_far + step_cost
             if new_cost < best_cost.get(neighbor, math.inf):
@@ -86,4 +93,6 @@ def astar(
         "distance_m": distance_m,
         "mean_risk": sum(risks) / len(risks),
         "weighted_cost": best_cost[end_patch_id],
+        "nodes_expanded": nodes_expanded,
+        "runtime_ms": (perf_counter() - started_at) * 1000.0,
     }

@@ -1,7 +1,9 @@
 import math
+from functools import lru_cache
 
 import geopandas as gpd
 from fastapi import APIRouter, HTTPException, Query
+import numpy as np
 from pydantic import BaseModel, Field
 from shapely.geometry import LineString
 
@@ -19,6 +21,25 @@ class RoutingRequest(BaseModel):
     start_patch_id: str = Field(min_length=1)
     end_patch_id: str = Field(min_length=1)
     scenario: ScenarioInput = Field(default_factory=ScenarioInput)
+    simulated_fires: list[str] = Field(default_factory=list)
+    include_search_stats: bool = False
+
+
+@lru_cache(maxsize=1)
+def _baseline_risk_range() -> tuple[float, float]:
+    baseline = ignition_interface.run_scenario(0.0, 0.0, 0.0, None)
+    scores = np.asarray([
+        feature["properties"]["risk_score"]
+        for feature in baseline["features"]
+        if feature["properties"].get("risk_score") is not None
+        and math.isfinite(float(feature["properties"]["risk_score"]))
+    ], dtype=float)
+    if scores.size == 0:
+        raise HTTPException(status_code=503, detail="Baseline ignition-risk scores are unavailable")
+    p5, p95 = np.percentile(scores, [5, 95])
+    if p95 <= p5:
+        raise HTTPException(status_code=503, detail="Baseline ignition-risk reference range is invalid")
+    return float(p5), float(p95)
 
 
 def _validate_scenario(scenario: ScenarioInput) -> None:
@@ -48,6 +69,7 @@ def _route_feature(route: dict, route_type: str, grid: gpd.GeoDataFrame) -> dict
             "route_type": route_type,
             "distance_m": route["distance_m"],
             "mean_risk": route["mean_risk"],
+            "total_risk": route.get("total_risk", route["mean_risk"] * len(route["patch_ids"])),
             "patch_ids": route["patch_ids"],
         },
     }
@@ -94,23 +116,47 @@ def route(body: RoutingRequest) -> dict:
     except FirmsError as exc:
         raise HTTPException(status_code=502, detail="NASA FIRMS active-fire data is unavailable") from exc
 
-    blocked = {
+    fire_patches = {
         feature["properties"]["patch_id"]
         for feature in active.get("features", [])
         if feature.get("properties", {}).get("patch_id")
+    }
+    unknown_fires = set(body.simulated_fires) - set(graph["centroids"])
+    if unknown_fires:
+        raise HTTPException(status_code=422, detail=f"Unknown simulated fire patch_id: {min(unknown_fires)}")
+    fire_patches.update(body.simulated_fires)
+    blocked = set(fire_patches)
+    for patch_id in fire_patches:
+        blocked.update(edge["patch_id"] for edge in graph["neighbors"].get(patch_id, []))
+
+    p5, p95 = _baseline_risk_range()
+    normalized_risk = {
+        patch_id: min(1.5, max(0.0, (float(score) - p5) / (p95 - p5)))
+        for patch_id, score in risk_by_id.items()
     }
     try:
         comparison = compare_routes(
             graph,
             body.start_patch_id,
             body.end_patch_id,
-            risk_by_id,
+            normalized_risk,
             blocked=blocked,
-            a=3.0,
+            a=12.0,
             b=0.0,
+            include_search_stats=body.include_search_stats,
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    for route_name in ("shortest", "safest"):
+        route = comparison[route_name]
+        route["total_risk"] = sum(float(risk_by_id[patch_id]) for patch_id in route["patch_ids"])
+        route["mean_risk"] = route["total_risk"] / len(route["patch_ids"])
+    shortest_mean = comparison["shortest"]["mean_risk"]
+    safest_mean = comparison["safest"]["mean_risk"]
+    comparison["risk_reduction_pct"] = (
+        (shortest_mean - safest_mean) / shortest_mean * 100.0 if shortest_mean > 0 else 0.0
+    )
 
     grid = load_grid()
     return {
@@ -127,9 +173,10 @@ def route(body: RoutingRequest) -> dict:
             "shortest_distance_m": round(comparison["shortest"]["distance_m"], 1),
             "safest_distance_m": round(comparison["safest"]["distance_m"], 1),
             "active_fire_detour": comparison["active_fire_detour"],
+            "search_comparison": comparison.get("search_comparison"),
         },
         "notes": [
-            "M4 burned-fraction data is not used (b=0); active-fire patches are blocked.",
+            "M4 burned-fraction data is not used (b=0); active and simulated fire patches and their 8 neighbours are blocked.",
             "M3 risk is an uncalibrated rule-based index, not a probability.",
         ],
     }

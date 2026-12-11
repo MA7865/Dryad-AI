@@ -42,6 +42,9 @@ export interface LayerProps {
   window_end?: string;
   observed_at?: string;
   mortality_climate_year?: number | null;
+  risk_score?: number | null;
+  risk_percentile?: number | null;
+  risk_rank?: number | null;
 }
 
 export interface PatchFeature {
@@ -121,11 +124,28 @@ export interface RouteFeature {
   type: "Feature";
   geometry: { type: "LineString"; coordinates: [number, number][] };
   properties: {
-    route_type: "shortest" | "safest";
+    route_type: "shortest" | "safest" | "scenario" | "scenario-outline";
     distance_m: number;
     mean_risk: number;
+    total_risk?: number;
     patch_ids: string[];
   };
+}
+
+export type RouteScenarioId = "baseline" | "warmer" | "windier" | "hot-windy-drier";
+
+export interface RouteScenarioLine {
+  scenarioId: RouteScenarioId;
+  label: string;
+  color: string;
+  route: RouteFeature;
+  visible: boolean;
+  extraDistancePct: number;
+  riskReductionPct: number;
+  totalDistanceM: number;
+  meanRisk: number;
+  totalRisk: number;
+  samePathAsBaseline: boolean;
 }
 
 export interface RoutingResult {
@@ -139,6 +159,11 @@ export interface RoutingResult {
     shortest_distance_m: number;
     safest_distance_m: number;
     active_fire_detour: boolean;
+    search_comparison?: {
+      astar_nodes_expanded: number;
+      dijkstra_nodes_expanded: number;
+      same_cost: boolean;
+    } | null;
   };
   notes: string[];
 }
@@ -188,6 +213,15 @@ export interface ScenarioInput {
 export interface OverlayCollection {
   type: "FeatureCollection";
   features: any[];
+}
+
+export interface FireSpreadRequest {
+  ignition_lon: number;
+  ignition_lat: number;
+  target_area_km2: number;
+  wind_dir_deg: number;
+  wind_k: number;
+  seed: number;
 }
 
 export interface VegProps {
