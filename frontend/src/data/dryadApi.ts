@@ -37,7 +37,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const api = {
   layerSummer: () => getJson<PatchCollection>("/api/v1/layers/forest-health"),
-  layerLive: () => getJson<PatchCollection>("/api/v1/layers/forest-health?period=live"),
+  layerLive: () => getJson<PatchCollection>("/api/v1/layers/forest-health?period=live&geometry=false"),
   timeline: () => getJson<Timeline>("/api/v1/layers/forest-health/timeline"),
   status: () => getJson<StatusInfo>("/api/v1/layers/forest-health/status"),
   modelCard: () => getJson<ModelCard>("/api/v1/layers/forest-health/model-card"),

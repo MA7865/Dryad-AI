@@ -14,6 +14,8 @@ import PatchDetails from "./patches/PatchDetails";
 import ModelCardPanel from "./model/ModelCardPanel";
 import Guide from "./Guide";
 
+const BURNED_GREY = "#6B8CA6";
+
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
   { color: diffColor(0), label: "No change" },
@@ -21,14 +23,35 @@ const COMPARE_LEGEND: LegendItem[] = [
   { color: GREY, label: "No data" },
 ];
 
+const FLAG_LEGEND: LegendItem[] = [
+  { color: "#ff6b5a", label: "Negative change flagged" },
+  { color: "#3B9E5A", label: "Evaluated, not flagged" },
+  { color: BURNED_GREY, label: "Skipped: burned or partly burned" },
+  { color: GREY, label: "Not evaluated: other reasons" },
+];
+
+function fmtAge(m: number | null | undefined): string {
+  if (m == null) return "?";
+  if (m < 90) return `${m} MIN`;
+  if (m < 2880) return `${Math.round(m / 60)} H`;
+  return `${(m / 1440).toFixed(1)} D`;
+}
+
 function statusChip(s: StatusInfo | null, err: ApiError | null): { text: string; title: string; tone: string } {
   if (err) return { text: "API OFFLINE", title: `API unreachable (${err.status || "no response"}): ${err.detail}`, tone: "bad" };
   if (!s) return { text: "CONNECTING", title: "Connecting to the backend", tone: "warn" };
   const ls = s.live_status;
   if (s.live) {
+    const age = ls.age_minutes ?? 0;
+    if (ls.refreshing) {
+      return { text: `UPDATING · DATA ${fmtAge(age)} OLD`, title: "The backend is refreshing the live layer from Earth Engine. Showing the last saved copy meanwhile.", tone: "warn" };
+    }
+    if (age > 360) {
+      return { text: `STALE · ${fmtAge(age)} OLD`, title: "The live layer is older than 6 hours. A refresh runs when the backend next checks.", tone: "warn" };
+    }
     return {
-      text: `LIVE · ${ls.age_minutes ?? "?"} MIN`,
-      title: `Live layer refreshed ${ls.age_minutes ?? "?"} minutes ago. Newest satellite scene ${s.live.newest_scene}.`,
+      text: `LIVE · ${fmtAge(age)}`,
+      title: `Live layer refreshed ${fmtAge(age)} ago. Newest satellite scene ${s.live.newest_scene}.`,
       tone: ls.error ? "warn" : "ok",
     };
   }
@@ -67,10 +90,10 @@ export default function App() {
   const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null);
   const veg = useAsync(() => api.vegetation(), [], vegWanted);
 
-  // Load the M2 layer the first time it is needed (an M2 layer is selected or a patch is opened).
+  // The M2 layer is large: load it only when an M2 layer is chosen or the M2 section of a patch is opened.
   useEffect(() => {
-    if (isM2 || selectedId) setVegWanted(true);
-  }, [isM2, selectedId]);
+    if (isM2) setVegWanted(true);
+  }, [isM2]);
 
   const frames = timeline.data?.frames ?? [];
   const firstSummer = Math.max(0, frames.findIndex((f) => f.season === "summer"));
@@ -86,6 +109,13 @@ export default function App() {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // When the backend finishes a refresh (new build time), reload the live layer if it is on screen.
+  const liveStamp = status.data?.live?.generated_at;
+  useEffect(() => {
+    if (mode === "live" && liveStamp) live.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveStamp]);
 
   // The live layer answers 503 while it is first computed: retry every 20 seconds.
   useEffect(() => {
@@ -137,7 +167,13 @@ export default function App() {
         veg: vegById.get(id),
         vegStats,
       };
-      if (isM2) return layer.color(ctx);
+      if (isM2) {
+        const v = ctx.veg;
+        if (layer.id === "veg_flag" && v?.detection_status === "not_evaluated" && v.burn_status && v.burn_status !== "unburned") {
+          return BURNED_GREY;
+        }
+        return layer.color(ctx);
+      }
       let color: string;
       if (compare.on && !isLive) {
         const a = series?.health_index[compare.a] ?? null;
@@ -181,9 +217,14 @@ export default function App() {
     : null
   ) : null;
 
-  const legendItems = compare.on && !isLive && !isM2 ? COMPARE_LEGEND : layer.legendFor ? layer.legendFor(vegStats) : layer.legend;
+  const legendItems =
+    isM2 && layer.id === "veg_flag" ? FLAG_LEGEND
+    : compare.on && !isLive && !isM2 ? COMPARE_LEGEND
+    : layer.legendFor ? layer.legendFor(vegStats)
+    : layer.legend;
   const chip = statusChip(status.data, status.error);
   const cutoffs = card.data?.bands ? { elevated: card.data.bands.elevated, high: card.data.bands.high } : undefined;
+  const vegState = veg.error ? "error" : veg.data ? "ready" : vegWanted ? "loading" : "idle";
 
   return (
     <div className="app">
@@ -283,7 +324,8 @@ export default function App() {
             frameIndex={idx}
             cutoffs={cutoffs}
             veg={vegById.get(selectedId)}
-            vegState={veg.error ? "error" : veg.data ? "ready" : "loading"}
+            vegState={vegState}
+            onOpenVeg={() => setVegWanted(true)}
             onClose={() => setSelectedId(null)}
           />
         </aside>
