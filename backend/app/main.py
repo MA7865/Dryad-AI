@@ -7,7 +7,7 @@ import os
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-app = FastAPI(title="Dryad.AI API")
+app = FastAPI(title="DRYAD AI API")
 
 # Member 1 - Forest Health
 app.include_router(forest_health.router)
@@ -31,6 +31,6 @@ app.include_router(routing.router)
 @app.get("/")
 def root():
     return {
-        "service": "Dryad.AI API",
+        "service": "DRYAD AI API",
         "docs": "/docs"
     }

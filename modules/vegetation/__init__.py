@@ -1,1 +1,1 @@
-"""Vegetation analysis module for Dryad-AI."""
+"""Vegetation analysis module for DRYAD AI."""

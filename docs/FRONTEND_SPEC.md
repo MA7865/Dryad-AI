@@ -1,4 +1,4 @@
-# AI Forest Sentinel — Frontend Product Specification
+# DRYAD AI — Frontend Product Specification
 
 ## M1 msg
 M1 is ready on branch m1/forest-health (docs: docs/module_readiness/m1.md, API_CONTRACT.md, M1_MODEL_CARD.md).
@@ -10,7 +10,7 @@ Endpoints: /api/v1/layers/forest-health?period=summer|live, /status, /model-card
 
 ## 1. Product overview
 
-Build a polished, responsive web application called **AI Forest Sentinel**, an AI-assisted forest monitoring and wildfire decision-support prototype for a selected study region in California's Sierra Nevada.
+Build a polished, responsive web application called **DRYAD AI**, an AI-assisted forest monitoring and wildfire decision-support prototype for a selected study region in California's Sierra Nevada.
 
 The application combines four independently developed intelligence layers:
 
@@ -54,7 +54,7 @@ The application should look suitable for a university research demonstration or 
 
 ### Header
 Display:
-- AI Forest Sentinel logo/wordmark.
+- DRYAD AI logo/wordmark.
 - Current study region.
 - Current data mode: Live Forecast, Historical or Scenario.
 - Last successful data refresh time.

@@ -157,3 +157,16 @@ python scripts/build_patch_static_features.py --dem <elev.tif> --slope <slopedeg
   Source DOI: `https://doi.org/10.5066/P1LJEZ3G`.
 - LF2024 FBFM40: LANDFIRE/USGS; use the license and provenance in the
   metadata bundled with the downloaded LF2024 product.
+
+## 12. M3 weather input
+
+The backend uses the offline fixture by default. To opt in to Open-Meteo
+forecasts, set `M3_WEATHER_SOURCE=forecast` before starting the backend. The
+provider queries the three Shaver-area reference points in
+`data/fixtures/ignition_risk_baseline.json`, caches forecasts for 30 minutes,
+and summarizes each requested 24-hour window using maximum temperature,
+minimum relative humidity, maximum wind speed, and total precipitation.
+
+Forecast failures return HTTP 503; the backend does not silently fall back to
+the fixture. Restart the backend after changing `M3_WEATHER_SOURCE`. The
+rule-based score remains uncalibrated and is not a probability or warning.
