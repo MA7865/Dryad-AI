@@ -460,3 +460,14 @@ python scripts/run_validation_slope.py "data/raw/<perimeter file>"
 **Leakage and validity risks.** Rain uses previous days only. Model and threshold chosen on 2023, never on the test. The hard-negative cutoff comes from training years. Training and test use the same Sierra cells, so there is no spatial holdout. Episode linking (3 cells, 3 days) and the cap of 50 per fire episode are our own choices. Training uses reanalysis weather, live scoring uses forecasts. Fuel is LF2024, Shaver's table may be LF2025.
 
 **Limitations.** Relative index, not a calibrated probability or a warning. Labels include false alarms and prescribed burns and miss small fires. 2020-2021 fires dominate training. The test set has only 144 fires, so intervals are wide. About 60% of Shaver squares are low foothills the training region barely covers.
+
+### M3 attempt 2: regional point-day model
+
+**Verdict: rule-based index, not trained** (second attempt; the 2024-2025 test was also opened once in attempt 1).
+
+**Change from attempt 1.** One row per 0.25-degree weather point and day (98,841 rows, no negative sampling). Label: at least one new satellite detection in a burnable cell of that point that day; days with a fire still burning and nothing new were dropped. Features: daily weather, 3-day max and 7-day mean VPD, day of year, and per-point terrain and fuel summaries. Rules fixed before results: select on leave-one-year-out within 2018-2023, open the test only if the pooled out-of-fold PR-AUC beats VPD-only by 10%; on the test need a relative gain of at least 10%, a bootstrap 95% CI of the gain above 0 (resampling year-week blocks), and calibration ratio 0.5-2 with bin ranking at least 0.8.
+
+**Results.** Out-of-fold 2018-2023 PR-AUC: logistic 0.0429, gradient boosting 0.0363, VPD-only 0.0297, chance 0.0205. Gate passed (+44%). The gain is concentrated in 2020-2021; in quiet years the model is near chance (2023: 0.0087 vs chance 0.0092). Test 2024-2025 (198 positive point-days, 138 fire episodes): model 0.0104, VPD-only 0.0087, chance 0.0079; relative gain +19.9%, 95% CI of the absolute gain [-0.0011, +0.0055] (includes 0); calibration ratio 2.39, bin ranking 0.59; Brier 0.00824 vs 0.00804 for a constant rate.
+
+**Caveats.** The top driver was a fixed per-point exposure feature (log burnable area), so part of the gain over VPD-only reflects where fires occur, not weather. The fire rate fell from about 2% (2018-2023) to 0.8% (test), which inflates the calibration ratio. The test has few fires, so intervals are wide.
+

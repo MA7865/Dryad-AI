@@ -1,0 +1,5 @@
+scenario,mean_extra_distance_pct,mean_risk_reduction_pct,safest_path_changed_pct
+baseline,9.93,2.34,0.0%
+warmer,13.69,2.94,100.0%
+windier,11.30,2.57,70.0%
+hot-windy-drier,12.62,2.87,100.0%

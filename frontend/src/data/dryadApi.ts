@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   ModelCard,
+  FireSpreadRequest,
   OverlayCollection,
   PatchCollection,
   PatchDetail,
@@ -27,6 +28,22 @@ export class ApiError extends Error {
   }
 }
 
+function formatResponseDetail(body: unknown, fallback: string): string {
+  if (typeof body !== "object" || body === null) return JSON.stringify(body ?? fallback) ?? fallback;
+  const detail = (body as Record<string, unknown>).detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item) => {
+      if (typeof item !== "object" || item === null) return String(item);
+      const error = item as Record<string, unknown>;
+      const message = typeof error.msg === "string" ? error.msg : JSON.stringify(item) ?? String(item);
+      const location = Array.isArray(error.loc) ? error.loc.map(String).join(".") : "";
+      return location ? `${location}: ${message}` : message;
+    }).join("; ");
+  }
+  return JSON.stringify(detail ?? body) ?? fallback;
+}
+
 async function getJson<T>(path: string): Promise<T> {
   let res: Response;
   try {
@@ -38,7 +55,7 @@ async function getJson<T>(path: string): Promise<T> {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? body);
+      detail = formatResponseDetail(body, res.statusText);
     } catch {
       /* keep the status text */
     }
@@ -62,7 +79,7 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     let detail = res.statusText;
     try {
       const responseBody = await res.json();
-      detail = typeof responseBody.detail === "string" ? responseBody.detail : JSON.stringify(responseBody.detail ?? responseBody);
+      detail = formatResponseDetail(responseBody, res.statusText);
     } catch {
       /* keep the status text */
     }
@@ -84,6 +101,8 @@ export const api = {
     start_patch_id: string;
     end_patch_id: string;
     scenario: { delta_temp_c: number; delta_wind_pct: number; delta_precip_pct: number };
+    simulated_fires?: string[];
+    include_search_stats?: boolean;
   }) => postJson<RoutingResult>("/api/v1/routing/route", body),
 
   // M3: rule-based ignition risk index and what-if scenario
@@ -93,6 +112,8 @@ export const api = {
   // M4: observed detections and historical perimeters
   firesActive: () => getJson<OverlayCollection>("/api/v1/fires/active"),
   perimeters: () => getJson<OverlayCollection>("/api/v1/fires/perimeters"),
+  simulateFireSpread: (request: FireSpreadRequest) =>
+    postJson<OverlayCollection>("/api/v1/simulations/fire-spread", request),
   vegetation: () => getJson<VegCollection>("/api/v1/layers/vegetation"),
 };
 

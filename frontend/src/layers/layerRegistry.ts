@@ -53,6 +53,14 @@ function scoreColor(score: number | null | undefined): string {
   return mix(RAMP[lower], RAMP[Math.min(lower + 1, RAMP.length - 1)], position - lower);
 }
 
+function riskChangeColor(delta: number | null, scale = 1): string {
+  if (delta == null) return GREY;
+  const t = scale > 0 ? Math.max(-1, Math.min(1, delta / scale)) : 0;
+  return t < 0
+    ? mix("#ffffff", "#2166ac", -t)
+    : mix("#ffffff", "#d73027", t);
+}
+
 export function diffColor(delta: number | null, scale = 40): string {
   if (delta == null) return GREY;
   const t = Math.max(-1, Math.min(1, delta / scale));
@@ -109,6 +117,7 @@ export interface ColorCtx {
   liveProps?: LayerProps;
   staticProps?: LayerProps;
   riskProps?: RiskProps;
+  riskChangeScale?: number;
   live: boolean;
   veg?: VegProps;
   vegStats?: VegStats;
@@ -205,11 +214,8 @@ export const M3_LAYERS: LayerDef[] = [
     label: "Ignition risk index (rule-based)",
     short: "Ignition risk",
     blurb: "Relative index of a new satellite-detected fire in a 500 m patch over the next 24 h. Not a warning.",
-    legend: RAMP.map((color, i) => ({
-      color,
-      label: ["0.00", "0.25", "0.50", "0.75", "1.00"][i],
-    })).concat([{ color: GREY, label: "Not scored" }]),
-    legendNote: "Colour is the continuous 0-1 index; it is not a probability. Risk band is shown in patch details. " + RISK_NOTE,
+    legend: [],
+    legendNote: "Colors show rank within this area, not absolute probability.",
     color: (c) => scoreColor(c.riskProps?.risk_score),
   },
   {
@@ -233,19 +239,15 @@ export const M3_LAYERS: LayerDef[] = [
     module: "M3",
     label: "Risk change vs baseline",
     short: "Risk change",
-    blurb: "How the what-if weather scenario moves each patch's index. Apply a scenario to see it.",
+    blurb: "How the weather scenario moves each patch's index relative to baseline.",
     legend: [
-      { color: diffColor(40), label: "Risk fell" },
-      { color: diffColor(0), label: "No change" },
-      { color: diffColor(-40), label: "Risk rose" },
-      { color: GREY, label: "Not scored or no scenario" },
+      { color: riskChangeColor(-1), label: "Risk decreased" },
+      { color: riskChangeColor(0), label: "No change" },
+      { color: riskChangeColor(1), label: "Risk increased" },
+      { color: GREY, label: "Not scored" },
     ],
-    legendNote: "Needs an applied what-if scenario. A scenario is an estimate, not a forecast. " + RISK_NOTE,
-    color: (c) => {
-      const d = c.riskProps?.risk_change;
-      // risk_score is on a 0-1 scale, so a change of 0.1 fills the colour scale
-      return diffColor(d == null ? null : -d * 400);
-    },
+    legendNote: "Changes compare the selected weather scenario with baseline. A scenario is an estimate, not a forecast. " + RISK_NOTE,
+    color: (c) => riskChangeColor(c.riskProps?.risk_change ?? null, c.riskChangeScale),
   },
 ];
 
@@ -310,7 +312,10 @@ export const M2_LAYERS: LayerDef[] = [
 ];
 
 export const LAYERS: LayerDef[] = [...M1_LAYERS, ...M2_LAYERS, ...M3_LAYERS];
-export const GROUP_TITLES: Record<string, string> = { M1: "Forest health", M2: "Vegetation", M3: "Ignition risk" };
-export const PLACEHOLDERS = [
-  { module: "M4", label: "Active fire and perimeters" },
-];
+export const GROUP_TITLES: Record<string, string> = {
+  M1: "Forest health",
+  M2: "Vegetation",
+  M3: "Ignition risk",
+  M4: "Fire monitoring",
+};
+export const PLACEHOLDERS: { module: string; label: string }[] = [];

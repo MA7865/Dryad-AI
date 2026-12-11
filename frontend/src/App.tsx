@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, useAsync } from "./data/dryadApi";
 import { ApiError } from "./data/dryadApi";
 import ErrorBox from "./data/ErrorBox";
-import type { LayerProps, RiskProps, ScenarioInput, StatusInfo, VegProps } from "./data/types";
+import type { FireSpreadRequest, LayerProps, OverlayCollection, RiskProps, ScenarioInput, StatusInfo, VegProps } from "./data/types";
 import { GREY, LAYERS, computeVegStats, diffColor, mix, valueAt } from "./layers/layerRegistry";
 import type { LegendItem } from "./layers/layerRegistry";
 import LayerControls from "./layers/LayerControls";
@@ -18,8 +18,7 @@ const BURNED_GREY = "#6B8CA6";
 import SafeRoutePanel from "./routing/SafeRoutePanel";
 import ScenarioPanel from "./risk/ScenarioPanel";
 import RiskDetails from "./risk/RiskDetails";
-import OverlayControls from "./overlays/OverlayControls";
-import type { RouteWaypoint, RoutingResult } from "./data/types";
+import type { RouteScenarioLine, RouteWaypoint, RoutingResult } from "./data/types";
 
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
@@ -87,7 +86,9 @@ export default function App() {
   const [guide, setGuide] = useState(() => localStorage.getItem("dryad_guide_seen") !== "1");
   const [routingOpen, setRoutingOpen] = useState(false);
   const [routePoints, setRoutePoints] = useState<{ start: RouteWaypoint | null; end: RouteWaypoint | null }>({ start: null, end: null });
+  const [simulatedFires, setSimulatedFires] = useState<RouteWaypoint[]>([]);
   const [routeResult, setRouteResult] = useState<RoutingResult | null>(null);
+  const [routeScenarioLines, setRouteScenarioLines] = useState<RouteScenarioLine[] | null>(null);
   const [routeSnapError, setRouteSnapError] = useState<string | null>(null);
 
   // M3 / M4 state
@@ -95,6 +96,16 @@ export default function App() {
   const [showPerims, setShowPerims] = useState(false);
   const [showFires, setShowFires] = useState(false);
   const [perimFrom, setPerimFrom] = useState(0);
+  const [firesUpdatedAt, setFiresUpdatedAt] = useState<Date | null>(null);
+  const [showFireSpread, setShowFireSpread] = useState(false);
+  const [fireSpread, setFireSpread] = useState<OverlayCollection | null>(null);
+  const [fireSpreadError, setFireSpreadError] = useState<string | null>(null);
+  const [fireSpreadLoading, setFireSpreadLoading] = useState(false);
+  const [fireSpreadIgnition, setFireSpreadIgnition] = useState<{ lat: number; lon: number } | null>(null);
+  const [pickingSpreadIgnition, setPickingSpreadIgnition] = useState(false);
+  const [fireSpreadStep, setFireSpreadStep] = useState(0);
+  const [fireSpreadPlaying, setFireSpreadPlaying] = useState(false);
+  const [fireSpreadSpeed, setFireSpreadSpeed] = useState<"slow" | "normal" | "fast">("normal");
 
   const [vegWanted, setVegWanted] = useState(false);
 
@@ -109,17 +120,33 @@ export default function App() {
 
   // M3 baseline layer, then the what-if scenario on top of it.
   const risk = useAsync(() => api.risk(), [], isRisk);
-  const scen = useAsync(() => api.riskScenario(scenario as ScenarioInput), [scenario], isRisk && scenario !== null);
-  const riskData = scenario && !scen.loading && !scen.error && scen.data ? scen.data : risk.data;
+  const riskScenarioInput = scenario ?? (layer.id === "risk-change" ? DEFAULT_RISK_CHANGE_SCENARIO : null);
+  const scen = useAsync(
+    () => api.riskScenario(riskScenarioInput as ScenarioInput),
+    [riskScenarioInput],
+    isRisk && riskScenarioInput !== null,
+  );
+  const scenarioReady = !!riskScenarioInput && !scen.loading && !scen.error && !!scen.data;
+  const riskData = scenarioReady ? scen.data : risk.data;
   const allOneBand = !!(isRisk && riskData && riskData.features.length > 0 &&
     new Set(riskData.features.map((f) => f.properties.risk_band)).size === 1);
-  const legendNote = allOneBand && layer.id === "risk"
+  const legendNote = isRisk && layer.id === "risk-change" && scenario === null
+    ? `Change vs baseline under +5 C, +30% wind.${scen.error ? ` Scenario request failed: ${scen.error.detail}.` : ""} ${layer.legendNote}`
+    : allOneBand && layer.id === "risk"
     ? layer.legendNote + " Every patch currently falls in the same band; Risk rank shows relative differences."
     : layer.legendNote;
 
   // M4 overlays, fetched only when switched on.
   const perims = useAsync(() => api.perimeters(), [], showPerims);
   const fires = useAsync(() => api.firesActive(), [], showFires);
+  useEffect(() => {
+    if (fires.data) setFiresUpdatedAt(new Date());
+  }, [fires.data]);
+  useEffect(() => {
+    if (!showFires) return;
+    const timer = window.setInterval(fires.reload, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [showFires, fires.reload]);
 
   useEffect(() => {
     if (isM2) setVegWanted(true);
@@ -163,6 +190,25 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, speedMs, compare.on, mode, isM2, frames.length, lastSummer]);
 
+  const fireSpreadMaxStep = useMemo(() => {
+    const steps = (fireSpread?.features ?? [])
+      .map((feature) => feature?.properties?.simulation_step)
+      .filter((step): step is number => typeof step === "number" && Number.isFinite(step));
+    return steps.length ? Math.max(0, ...steps) : 0;
+  }, [fireSpread]);
+  const fireSpreadIntervalMs = fireSpreadSpeed === "slow" ? 300 : fireSpreadSpeed === "fast" ? 75 : 150;
+  useEffect(() => {
+    if (fireSpreadStep >= fireSpreadMaxStep) setFireSpreadPlaying(false);
+  }, [fireSpreadStep, fireSpreadMaxStep]);
+  useEffect(() => {
+    if (!fireSpreadPlaying || !showFireSpread || fireSpreadMaxStep <= 0) return;
+    const timer = window.setInterval(
+      () => setFireSpreadStep((step) => Math.min(step + 1, fireSpreadMaxStep)),
+      fireSpreadIntervalMs,
+    );
+    return () => window.clearInterval(timer);
+  }, [fireSpreadPlaying, showFireSpread, fireSpreadMaxStep, fireSpreadIntervalMs]);
+
   const staticById = useMemo(() => {
     const m = new Map<string, LayerProps>();
     geometry.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
@@ -173,11 +219,91 @@ export default function App() {
     live.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
     return m;
   }, [live.data]);
+  const baselineRiskById = useMemo(() => {
+    const m = new Map<string, RiskProps>();
+    risk.data?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
+    return m;
+  }, [risk.data]);
   const riskById = useMemo(() => {
     const m = new Map<string, RiskProps>();
-    riskData?.features.forEach((f) => m.set(f.properties.patch_id, f.properties));
+    riskData?.features.forEach((f) => {
+      const properties = f.properties;
+      const baselineRisk = baselineRiskById.get(properties.patch_id)?.risk_score
+        ?? properties.baseline_risk_score;
+      const change = typeof properties.risk_score === "number"
+        && typeof baselineRisk === "number"
+        ? properties.risk_score - baselineRisk
+        : properties.risk_change;
+      m.set(properties.patch_id, {
+        ...properties,
+        baseline_risk_score: baselineRisk ?? null,
+        risk_change: change,
+      });
+    });
     return m;
+  }, [riskData, baselineRiskById]);
+  const riskRanks = useMemo(() => {
+    const scores = (riskData?.features ?? [])
+      .flatMap((feature) => {
+        const score = feature.properties.risk_score;
+        return typeof score === "number" && Number.isFinite(score)
+          ? [{ id: feature.properties.patch_id, score }]
+          : [];
+      })
+      .sort((a, b) => a.score - b.score);
+    const ranks = new Map<string, number>();
+    for (let start = 0; start < scores.length;) {
+      let end = start;
+      while (end + 1 < scores.length && scores[end + 1].score === scores[start].score) end += 1;
+      const rank = scores.length <= 1 ? 0.5 : ((start + end) / 2) / (scores.length - 1);
+      for (let index = start; index <= end; index += 1) ranks.set(scores[index].id, rank);
+      start = end + 1;
+    }
+    return ranks;
   }, [riskData]);
+  const riskScoreRange = useMemo(() => {
+    const scores = (riskData?.features ?? [])
+      .map((feature) => feature.properties.risk_score)
+      .filter((score): score is number => typeof score === "number" && Number.isFinite(score))
+      .sort((a, b) => a - b);
+    return scores.length ? { min: scores[0], max: scores[scores.length - 1] } : null;
+  }, [riskData]);
+  const riskChangeRange = useMemo(() => {
+    if (isRisk && layer.id === "risk-change" && riskScenarioInput && !scenarioReady) return null;
+    const changes = [...riskById.values()]
+      .map((properties) => properties.risk_change)
+      .filter((change): change is number => typeof change === "number" && Number.isFinite(change));
+    if (!changes.length) return null;
+    const absolute = changes.map(Math.abs).sort((a, b) => a - b);
+    return {
+      min: Math.min(...changes),
+      max: Math.max(...changes),
+      scale: absolute[Math.floor(0.95 * (absolute.length - 1))],
+      allZero: changes.every((change) => change === 0),
+    };
+  }, [riskById, isRisk, layer.id, riskScenarioInput, scenarioReady]);
+  const mapGeometry = useMemo(() => {
+    if (!geometry.data) return null;
+    return {
+      ...geometry.data,
+      features: geometry.data.features.map((feature) => {
+        const riskProps = riskById.get(feature.properties.patch_id);
+        return {
+          ...feature,
+          properties: {
+            ...feature.properties,
+            risk_score: riskProps?.risk_score ?? null,
+            risk_percentile: riskProps?.risk_percentile ?? null,
+            risk_rank: riskRanks.get(feature.properties.patch_id) ?? null,
+            baseline_risk_score: riskProps?.baseline_risk_score
+              ?? (riskProps?.risk_change == null ? riskProps?.risk_score : null),
+            risk_change: riskProps?.risk_change ?? null,
+          },
+        };
+      }),
+    };
+  }, [geometry.data, riskById, riskRanks]);
+
   const [riskStamp, setRiskStamp] = useState(0);
   useEffect(() => {
     setRiskStamp((stamp) => stamp + 1);
@@ -204,6 +330,7 @@ export default function App() {
         liveProps: liveById.get(id),
         staticProps: staticById.get(id),
         riskProps: riskById.get(id),
+        riskChangeScale: riskChangeRange?.scale ?? 0,
         live: !isRisk && isLive && layer.id !== "trend",
         veg: vegById.get(id),
         vegStats,
@@ -228,9 +355,9 @@ export default function App() {
       if (!isRisk && !isM2 && dimLow && valueAt(ctx, "data_quality") === "limited") color = mix(color, "#FFFFFF", 0.55);
       return color;
     };
-  }, [timeline.data, geometry.data, idx, layer, isM2, isRisk, compare, isLive, dimLow, liveById, staticById, riskById, vegById, vegStats]);
+  }, [timeline.data, geometry.data, idx, layer, isM2, isRisk, compare, isLive, dimLow, liveById, staticById, riskById, riskChangeRange, vegById, vegStats]);
 
-  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-", riskStamp, veg.data ? "V" : "-"].join("|");
+  const viewKey = [mode, layer.id, idx, compare.on ? `${compare.a}-${compare.b}` : "", dimLow, live.data ? "L" : "-", riskStamp, riskChangeRange?.scale ?? "-", veg.data ? "V" : "-"].join("|");
 
   const windowText = isM2
     ? vegFirst ? `${vegFirst.window_start ?? ""} → ${vegFirst.window_end ?? ""}` : ""
@@ -255,14 +382,75 @@ export default function App() {
         return { ...current, end: point };
       });
     } catch (reason) {
-      setRouteSnapError(reason instanceof ApiError ? reason.detail : String(reason));
+      setRouteSnapError(routePatchError(reason));
     }
+  };
+
+  const onSimulatedFire = async (lat: number, lon: number) => {
+    try {
+      const point = await api.routingPatch(lat, lon);
+      setRouteSnapError(null);
+      setSimulatedFires((current) => current.some((fire) => fire.patch_id === point.patch_id)
+        ? current
+        : [...current, point]);
+    } catch (reason) {
+      setRouteSnapError(routePatchError(reason));
+    }
+  };
+
+  const clearSimulatedFires = () => setSimulatedFires([]);
+
+  const onFireSpreadPoint = (lat: number, lon: number) => {
+    setFireSpreadIgnition({ lat, lon });
+    setPickingSpreadIgnition(false);
+    setFireSpreadError(null);
+  };
+
+  const runFireSpread = async (
+    parameters: Omit<FireSpreadRequest, "ignition_lon" | "ignition_lat">,
+  ) => {
+    if (!fireSpreadIgnition) return;
+    setFireSpreadLoading(true);
+    setFireSpreadPlaying(false);
+    setFireSpreadError(null);
+    setFireSpread(null);
+    setShowFireSpread(false);
+    try {
+      const result = await api.simulateFireSpread({
+        target_area_km2: clamp(parameters.target_area_km2, Number.MIN_VALUE, 50),
+        wind_dir_deg: Math.round(clamp(parameters.wind_dir_deg, 0, 359)),
+        wind_k: clamp(parameters.wind_k, 0, 6),
+        seed: Math.round(clamp(parameters.seed, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)),
+        ignition_lon: clamp(fireSpreadIgnition.lon, -119.50, -119.25),
+        ignition_lat: clamp(fireSpreadIgnition.lat, 37.00, 37.20),
+      });
+      setFireSpread(result);
+      setFireSpreadStep(0);
+      setShowFireSpread(true);
+      setFireSpreadPlaying(true);
+    } catch (reason) {
+      setFireSpreadError(reason instanceof ApiError ? reason.detail : String(reason));
+    } finally {
+      setFireSpreadLoading(false);
+    }
+  };
+
+  const clearFireSpread = () => {
+    setFireSpread(null);
+    setFireSpreadError(null);
+    setShowFireSpread(false);
+    setFireSpreadPlaying(false);
+    setFireSpreadStep(0);
+    setFireSpreadIgnition(null);
+    setPickingSpreadIgnition(false);
   };
 
   const clearRoute = () => {
     setRoutePoints({ start: null, end: null });
     setRouteResult(null);
+    setRouteScenarioLines(null);
     setRouteSnapError(null);
+    clearSimulatedFires();
   };
 
   const liveNote = isLive ? (
@@ -298,7 +486,7 @@ export default function App() {
           </div>
         ) : geometry.data && colorOf ? (
           <ForestMap
-            geometry={geometry.data}
+            geometry={mapGeometry ?? geometry.data}
             colorOf={colorOf}
             viewKey={viewKey}
             opacity={opacity}
@@ -309,12 +497,24 @@ export default function App() {
             routingActive={routingOpen}
             routePoints={routePoints}
             routeResult={routeResult}
+            routeScenarioLines={routeScenarioLines}
             onRoutePoint={onRoutePoint}
+            simulatedFires={simulatedFires}
+            onSimulatedFire={onSimulatedFire}
+            onClearSimulatedFires={clearSimulatedFires}
             perimeters={perims.data}
-            fires={fires.data}
+            fires={fires.error ? null : fires.data}
             showPerimeters={showPerims}
             showFires={showFires}
             perimFromYear={perimFrom}
+            showRiskTooltip={isRisk}
+            riskScoreRankMode={isRisk && layer.id === "risk"}
+            showFireSpread={showFireSpread}
+            fireSpread={fireSpread}
+            fireSpreadStep={fireSpreadStep}
+            fireSpreadIgnition={fireSpreadIgnition}
+            fireSpreadPicking={pickingSpreadIgnition}
+            onFireSpreadPoint={onFireSpreadPoint}
           />
         ) : (
           <div className="loading">LOADING PATCHES…</div>
@@ -331,7 +531,10 @@ export default function App() {
         <button className={`ghost ${routingOpen ? "on" : ""}`} onClick={() => {
           const opening = !routingOpen;
           setRoutingOpen(opening);
-          if (opening) setSelectedId(null);
+          if (opening) {
+            setSelectedId(null);
+            setPickingSpreadIgnition(false);
+          }
           else clearRoute();
         }} title="Plan a risk-aware route">Route</button>
         <button className="ghost" onClick={() => setGuide(true)} title="Quick tour">?</button>
@@ -344,6 +547,8 @@ export default function App() {
           onClear={clearRoute}
           onClose={() => { setRoutingOpen(false); clearRoute(); }}
           onResult={setRouteResult}
+          onScenarioRoutes={setRouteScenarioLines}
+          simulatedFires={simulatedFires.map((fire) => fire.patch_id)}
         />
       )}
       {routingOpen && routeSnapError && <div className="safe-route-error errorbox">{routeSnapError}</div>}
@@ -370,6 +575,53 @@ export default function App() {
           vegNote={vegNote}
           staticNote={isM2 ? "M2 layers show one summer only" : null}
           compareOn={compare.on && !isLive && !isM2 && !isRisk}
+          showRiskScoreLegend={isRisk && layer.id === "risk"}
+          activeFiresOn={showFires}
+          onActiveFires={setShowFires}
+          activeFiresLoading={fires.loading}
+          activeFiresError={fires.error?.detail ?? null}
+          activeFiresCount={fires.error ? null : fires.data?.features.length ?? null}
+          activeFiresUpdated={firesUpdatedAt?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) ?? null}
+          perimetersOn={showPerims}
+          onPerimeters={setShowPerims}
+          perimetersLoading={perims.loading}
+          perimetersError={perims.error?.detail ?? null}
+          perimetersCount={perims.data?.features.length ?? null}
+          perimFromYear={perimFrom}
+          onPerimFromYear={setPerimFrom}
+          fireSpreadOn={showFireSpread}
+          onFireSpread={(enabled) => {
+            setShowFireSpread(enabled);
+            if (!enabled) setPickingSpreadIgnition(false);
+          }}
+          fireSpreadLoading={fireSpreadLoading}
+          fireSpreadError={fireSpreadError}
+          fireSpreadIgnition={fireSpreadIgnition}
+          fireSpreadPicking={pickingSpreadIgnition}
+          fireSpreadPickingDisabled={routingOpen}
+          onPickFireSpreadIgnition={setPickingSpreadIgnition}
+          onSimulateFireSpread={runFireSpread}
+          onClearFireSpread={clearFireSpread}
+          riskScoreLegend={isRisk && layer.id === "risk" ? riskScoreRange : null}
+          showRiskChangeLegend={isRisk && layer.id === "risk-change"}
+          riskChangeLegend={isRisk && layer.id === "risk-change" ? riskChangeRange : null}
+          fireSpreadStep={fireSpreadStep}
+          fireSpreadMaxStep={fireSpreadMaxStep}
+          fireSpreadPlaying={fireSpreadPlaying}
+          fireSpreadSpeed={fireSpreadSpeed}
+          onFireSpreadStep={(step) => {
+            setFireSpreadPlaying(false);
+            setFireSpreadStep(step);
+          }}
+          onFireSpreadPlaying={(playing) => {
+            if (playing && fireSpreadStep >= fireSpreadMaxStep) setFireSpreadStep(0);
+            setFireSpreadPlaying(playing);
+          }}
+          onFireSpreadSpeed={setFireSpreadSpeed}
+          onFireSpreadRestart={() => {
+            setFireSpreadStep(0);
+            setFireSpreadPlaying(true);
+          }}
         />
         {isRisk && risk.error && <ErrorBox title="Could not load ignition risk" error={risk.error} onRetry={risk.reload} />}
         {isRisk && (
@@ -381,20 +633,6 @@ export default function App() {
             onReset={() => setScenario(null)}
           />
         )}
-        <OverlayControls
-          showPerimeters={showPerims}
-          onPerimeters={setShowPerims}
-          fromYear={perimFrom}
-          onFromYear={setPerimFrom}
-          perimLoading={perims.loading}
-          perimError={perims.error}
-          perimCount={perims.data ? perims.data.features.length : null}
-          showFires={showFires}
-          onFires={setShowFires}
-          fireLoading={fires.loading}
-          fireError={fires.error}
-          fireCount={fires.data ? fires.data.features.length : null}
-        />
       </aside>
 
       {!isRisk && (
