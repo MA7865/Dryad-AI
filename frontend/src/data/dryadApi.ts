@@ -10,6 +10,7 @@ import type {
   ScenarioInput,
   StatusInfo,
   Timeline,
+  VegCollection,
 } from "./types";
 
 const BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "").replace(/\/$/, "");
@@ -92,6 +93,7 @@ export const api = {
   // M4: observed detections and historical perimeters
   firesActive: () => getJson<OverlayCollection>("/api/v1/fires/active"),
   perimeters: () => getJson<OverlayCollection>("/api/v1/fires/perimeters"),
+  vegetation: () => getJson<VegCollection>("/api/v1/layers/vegetation"),
 };
 
 export interface AsyncState<T> {

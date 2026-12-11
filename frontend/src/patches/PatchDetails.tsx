@@ -1,7 +1,7 @@
 import { useState } from "react";
 import ErrorBox from "../data/ErrorBox";
 import type { ApiError } from "../data/dryadApi";
-import type { Frame, PatchDetail, PatchSeries } from "../data/types";
+import type { Frame, PatchDetail, PatchSeries, VegProps } from "../data/types";
 import { BAND_COLORS } from "../layers/layerRegistry";
 
 interface Props {
@@ -13,6 +13,8 @@ interface Props {
   frames: Frame[];
   frameIndex: number;
   cutoffs?: { elevated: number; high: number };
+  veg?: VegProps | null;
+  vegState: "loading" | "error" | "ready";
   onClose: () => void;
 }
 
@@ -27,6 +29,8 @@ const ARROWS: Record<string, string> = {
   "Improving vs peers": "↑", "Stable vs peers": "→", "Declining vs peers": "↓", Recovering: "↗", "Not enough data": "–",
 };
 const MORT_COLORS: Record<string, string> = { Lower: "#5cffc8", Elevated: "#ffc857", High: "#ff6b5a" };
+const FLAG_TEXT: Record<string, string> = { negative_change_flagged: "Flagged", not_flagged: "Not flagged", not_evaluated: "Not evaluated" };
+const FLAG_PILL: Record<string, string> = { negative_change_flagged: "#ff6b5a", not_flagged: "#5cffc8", not_evaluated: "#7f918a" };
 const fmt = (v: number | null | undefined, d: number) => (v == null ? "–" : v.toFixed(d));
 
 function mortBand(v: number | null | undefined, cut?: { elevated: number; high: number }) {
@@ -102,6 +106,8 @@ export default function PatchDetails(p: Props) {
   const bandNow = s?.health_band[p.frameIndex] ?? null;
   const chosen = SERIES.find((x) => x.key === which) ?? SERIES[0];
   const live = d?.live ?? null;
+  const v = p.veg ?? null;
+  const flag = v?.detection_status ?? "not_evaluated";
 
   return (
     <div>
@@ -122,6 +128,9 @@ export default function PatchDetails(p: Props) {
             <span className="chip2">{d.burn_status}</span>
             <span className="chip2">quality {d.data_quality}</span>
             {frame && <span className="chip2 acc">{frame.label.replace(/ \(.*\)/, "")}</span>}
+            {flag === "negative_change_flagged" && (
+              <span className="chip2 warn" title="M2 statistical flag: unusually negative NDVI or NDMI change. Not a diagnosis.">M2 flag</span>
+            )}
           </div>
 
           <div className="stats">
@@ -165,6 +174,23 @@ export default function PatchDetails(p: Props) {
             ))}
           </div>
           {s ? <LineChart frames={p.frames} values={s[chosen.key]} current={p.frameIndex} digits={chosen.digits} /> : <p className="muted">–</p>}
+
+          <details className="more">
+            <summary>VEGETATION · M2</summary>
+            {p.vegState === "loading" && <p className="muted">Loading…</p>}
+            {p.vegState === "error" && <p className="muted">M2 layer unavailable.</p>}
+            {p.vegState === "ready" && (v ? (
+              <>
+                <div className="kv"><span>Class</span><span className="mono">{v.vegetation_class ?? "–"}</span></div>
+                <div className="kv"><span>Anomaly flag</span><span><Pill text={FLAG_TEXT[flag] ?? flag} color={FLAG_PILL[flag] ?? "#7f918a"} /></span></div>
+                <div className="kv"><span>NDVI change</span><span className="mono">{fmt(v.ndvi_anomaly, 3)}{v.ndvi_flag ? " ▼" : ""}</span></div>
+                <div className="kv"><span>NDMI change</span><span className="mono">{fmt(v.ndmi_anomaly, 3)}{v.ndmi_flag ? " ▼" : ""}</span></div>
+                <div className="kv"><span>Summer {v.year ?? ""} NDVI / NDMI</span><span className="mono">{fmt(v.NDVI, 2)} / {fmt(v.NDMI, 2)}</span></div>
+                {flag === "not_evaluated" && v.anomaly_status && <p className="muted">Not evaluated: {v.anomaly_status}</p>}
+                <p className="muted">Exploratory statistical flag on unusually negative change. Not a diagnosis or confirmed disturbance.</p>
+              </>
+            ) : <p className="muted">No M2 record for this patch.</p>)}
+          </details>
 
           <details className="more">
             <summary>LIVE WINDOW</summary>

@@ -3,6 +3,7 @@ import { useState } from "react";
 const STEPS = [
   { t: "THE MAP", d: "Each square is a 500 m patch of forest around Shaver Lake (2,061 in total). Click one to inspect it." },
   { t: "LAYERS", d: "Condition: how green and moist a patch is. Mortality: how likely surveyors are to map dying trees there. Trend: its greenness direction over five summers." },
+  { t: "M2 LAYERS", d: "Vegetation class, an exploratory statistical anomaly flag, and NDVI or NDMI change for summer 2026, from teammate M2. A flag is not a diagnosis." },
   { t: "TIME PLAYER", d: "Play steps through 19 frames: five summers plus experimental autumn, winter and spring views. Colours fade as the forest changes." },
   { t: "COMPARE", d: "The Δ button shows the change between two frames. Green means rose, red means fell." },
   { t: "LIVE", d: "Live shows the last 30 days of satellite data, refreshed in the background. History shows past years." },
