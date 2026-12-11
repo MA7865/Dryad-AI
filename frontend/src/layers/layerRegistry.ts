@@ -1,6 +1,7 @@
-import type { LayerProps, PatchSeries, RiskProps } from "../data/types";
+import type { LayerProps, PatchSeries, RiskProps, VegProps } from "../data/types";
 
 export const GREY = "#BDBDBD";
+const OTHER = "#7f918a";
 
 export const BAND_COLORS: Record<string, string> = {
   Healthy: "#3B9E5A",
@@ -52,10 +53,49 @@ function scoreColor(score: number | null | undefined): string {
   return mix(RAMP[lower], RAMP[Math.min(lower + 1, RAMP.length - 1)], position - lower);
 }
 
-export function diffColor(delta: number | null): string {
+export function diffColor(delta: number | null, scale = 40): string {
   if (delta == null) return GREY;
-  const t = Math.max(-1, Math.min(1, delta / 40));
+  const t = Math.max(-1, Math.min(1, delta / scale));
   return t < 0 ? mix("#E6E6E6", "#C8452F", -t) : mix("#E6E6E6", "#3B9E5A", t);
+}
+
+// ---- M2 vegetation helpers (palette and ranges are worked out from the data) ----
+const CLASS_PALETTE = [
+  "#5cffc8", "#4fa3ff", "#ffc857", "#ff8a5c", "#b48cff", "#7be37b",
+  "#ff6bb5", "#3fd0d9", "#c9d65a", "#e07a7a", "#8fb0c9", "#d9a46c",
+];
+
+export interface VegStats {
+  classes: { name: string; count: number; color: string }[];
+  colorOf: (name: string | null | undefined) => string;
+  ndviRange: number;
+  ndmiRange: number;
+}
+
+export function computeVegStats(features: { properties: VegProps }[]): VegStats {
+  const counts = new Map<string, number>();
+  const nd: number[] = [];
+  const nm: number[] = [];
+  for (const f of features) {
+    const p = f.properties;
+    if (p.vegetation_class) counts.set(p.vegetation_class, (counts.get(p.vegetation_class) ?? 0) + 1);
+    if (typeof p.ndvi_anomaly === "number") nd.push(Math.abs(p.ndvi_anomaly));
+    if (typeof p.ndmi_anomaly === "number") nm.push(Math.abs(p.ndmi_anomaly));
+  }
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  const colors = new Map<string, string>();
+  sorted.forEach(([name], i) => colors.set(name, i < CLASS_PALETTE.length ? CLASS_PALETTE[i] : OTHER));
+  const p95 = (a: number[]) => {
+    if (!a.length) return 0.1;
+    a.sort((x, y) => x - y);
+    return Math.max(1e-6, a[Math.floor(0.95 * (a.length - 1))]);
+  };
+  return {
+    classes: sorted.map(([name, count]) => ({ name, count, color: colors.get(name) ?? OTHER })),
+    colorOf: (n) => (n ? colors.get(n) ?? OTHER : GREY),
+    ndviRange: p95(nd),
+    ndmiRange: p95(nm),
+  };
 }
 
 // Percentiles from the API are already 0-100.
@@ -70,6 +110,8 @@ export interface ColorCtx {
   staticProps?: LayerProps;
   riskProps?: RiskProps;
   live: boolean;
+  veg?: VegProps;
+  vegStats?: VegStats;
 }
 type Key = "health_band" | "health_index" | "mortality_percentile" | "mortality_likelihood" | "data_quality";
 
@@ -88,10 +130,30 @@ export interface LayerDef {
   id: string;
   module: "M1" | "M2" | "M3" | "M4";
   label: string;
+  short?: string;
   blurb: string;
   legend: LegendItem[];
+  legendFor?: (s?: VegStats) => LegendItem[];
   legendNote: string;
   color: (c: ColorCtx) => string;
+}
+
+const cut = (s: string, n = 28) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+const FLAG_COLORS: Record<string, string> = {
+  negative_change_flagged: "#ff6b5a",
+  not_flagged: "#3B9E5A",
+  not_evaluated: GREY,
+};
+
+function divLegend(range?: number): LegendItem[] {
+  const r = range && range > 0 ? range : 0.1;
+  return [
+    { color: diffColor(-r, r), label: `Falling (${(-r).toFixed(2)} or lower)` },
+    { color: diffColor(0, r), label: "No change" },
+    { color: diffColor(r, r), label: `Rising (+${r.toFixed(2)} or higher)` },
+    { color: GREY, label: "Not evaluated" },
+  ];
 }
 
 export const M1_LAYERS: LayerDef[] = [
@@ -99,6 +161,7 @@ export const M1_LAYERS: LayerDef[] = [
     id: "condition",
     module: "M1",
     label: "Condition index (relative)",
+    short: "Condition",
     blurb: "Greenness and moisture compared with unburned forest in the area (0-100). Not a damage warning.",
     legend: Object.entries(BAND_COLORS).map(([label, color]) => ({ label, color })),
     legendNote: "Summer frames share one fixed scale. Autumn, winter and spring frames are relative to the same season.",
@@ -108,6 +171,7 @@ export const M1_LAYERS: LayerDef[] = [
     id: "mortality",
     module: "M1",
     label: "Mortality likelihood (model)",
+    short: "Mortality",
     blurb: "Relative likelihood that USFS aerial surveys would map tree mortality here. Summer frames only.",
     legend: [
       ...RAMP.map((color, i) => ({
@@ -123,6 +187,7 @@ export const M1_LAYERS: LayerDef[] = [
     id: "trend",
     module: "M1",
     label: "5-summer trend",
+    short: "Trend",
     blurb: "Greenness trend 2022-2026 relative to similar patches. Context only.",
     legend: Object.entries(TREND_COLORS).map(([label, color]) => ({ label, color })),
     legendNote: "Not a damage warning. Refreshed once a year.",
@@ -138,6 +203,7 @@ export const M3_LAYERS: LayerDef[] = [
     id: "risk",
     module: "M3",
     label: "Ignition risk index (rule-based)",
+    short: "Ignition risk",
     blurb: "Relative index of a new satellite-detected fire in a 500 m patch over the next 24 h. Not a warning.",
     legend: RAMP.map((color, i) => ({
       color,
@@ -150,6 +216,7 @@ export const M3_LAYERS: LayerDef[] = [
     id: "risk-rank",
     module: "M3",
     label: "Risk rank within Shaver Lake",
+    short: "Risk rank",
     blurb: "Rank of each scored patch among all scored patches. Shows differences when most patches share one band.",
     legend: [
       ...RAMP.map((color, i) => ({
@@ -165,6 +232,7 @@ export const M3_LAYERS: LayerDef[] = [
     id: "risk-change",
     module: "M3",
     label: "Risk change vs baseline",
+    short: "Risk change",
     blurb: "How the what-if weather scenario moves each patch's index. Apply a scenario to see it.",
     legend: [
       { color: diffColor(40), label: "Risk fell" },
@@ -181,8 +249,68 @@ export const M3_LAYERS: LayerDef[] = [
   },
 ];
 
+export const M2_LAYERS: LayerDef[] = [
+  {
+    id: "veg_class",
+    module: "M2",
+    label: "Vegetation class (LANDFIRE)",
+    short: "Vegetation",
+    blurb: "LANDFIRE existing vegetation type of each patch. Reference data, not a prediction.",
+    legend: [],
+    legendFor: (s) => [
+      ...(s?.classes.slice(0, 8).map((c) => ({ color: c.color, label: cut(c.name) })) ?? []),
+      ...((s?.classes.length ?? 0) > 8 ? [{ color: OTHER, label: "Other classes" }] : []),
+      { color: GREY, label: "No data" },
+    ],
+    legendNote: "LANDFIRE vegetation reference map. Eight most common classes shown.",
+    color: (c) => c.vegStats?.colorOf(c.veg?.vegetation_class) ?? GREY,
+  },
+  {
+    id: "veg_flag",
+    module: "M2",
+    label: "Anomaly flag (statistical)",
+    short: "Anomaly flag",
+    blurb: "Patches whose NDVI or NDMI fell unusually far below their vegetation class's history. A flag, not a diagnosis.",
+    legend: [
+      { color: FLAG_COLORS.negative_change_flagged, label: "Negative change flagged" },
+      { color: FLAG_COLORS.not_flagged, label: "Evaluated, not flagged" },
+      { color: GREY, label: "Not evaluated" },
+    ],
+    legendNote: "Exploratory statistical detector with provisional 5th-percentile thresholds, not validated against confirmed disturbance. Not a disease diagnosis.",
+    color: (c) => FLAG_COLORS[c.veg?.detection_status ?? "not_evaluated"] ?? GREY,
+  },
+  {
+    id: "veg_ndvi",
+    module: "M2",
+    label: "NDVI change vs history",
+    short: "NDVI change",
+    blurb: "Adjusted NDVI change relative to earlier summers. Negative means less green than expected.",
+    legend: [],
+    legendFor: (s) => divLegend(s?.ndviRange),
+    legendNote: "Colour scale is set from the data (95th percentile of absolute change). Only eligible patches have a value.",
+    color: (c) => {
+      const v = c.veg?.ndvi_anomaly;
+      return typeof v === "number" ? diffColor(v, c.vegStats?.ndviRange ?? 0.1) : GREY;
+    },
+  },
+  {
+    id: "veg_ndmi",
+    module: "M2",
+    label: "NDMI change vs history",
+    short: "NDMI change",
+    blurb: "Adjusted NDMI (moisture) change relative to earlier summers. Negative means drier than expected.",
+    legend: [],
+    legendFor: (s) => divLegend(s?.ndmiRange),
+    legendNote: "Colour scale is set from the data (95th percentile of absolute change). Only eligible patches have a value.",
+    color: (c) => {
+      const v = c.veg?.ndmi_anomaly;
+      return typeof v === "number" ? diffColor(v, c.vegStats?.ndmiRange ?? 0.1) : GREY;
+    },
+  },
+];
+
+export const LAYERS: LayerDef[] = [...M1_LAYERS, ...M2_LAYERS, ...M3_LAYERS];
+export const GROUP_TITLES: Record<string, string> = { M1: "Forest health", M2: "Vegetation", M3: "Ignition risk" };
 export const PLACEHOLDERS = [
-  { module: "M2", label: "Vegetation and observed damage" },
-  { module: "M3", label: "Ignition risk and weather" },
   { module: "M4", label: "Active fire and perimeters" },
 ];

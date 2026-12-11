@@ -189,3 +189,44 @@ export interface OverlayCollection {
   type: "FeatureCollection";
   features: any[];
 }
+
+export interface VegProps {
+  patch_id: string;
+  vegetation_class?: string | null;
+  vegetation_code?: number | string | null;
+  class_shares?: unknown;
+  coverage_fraction?: number | null;
+  NDVI?: number | null;
+  NDMI?: number | null;
+  obs_count?: number | null;
+  year?: number | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  ndvi_anomaly?: number | null;
+  ndmi_anomaly?: number | null;
+  anomaly_status?: string | null;
+  anomaly_eligible?: boolean | null;
+  anomaly_detected?: boolean | null;
+  detection_status?: string | null;
+  ndvi_flag?: boolean | null;
+  ndmi_flag?: boolean | null;
+  ndvi_threshold?: number | null;
+  ndmi_threshold?: number | null;
+  anomaly_method?: string | null;
+  burn_frac?: number | null;
+  forest_frac?: number | null;
+  burn_status?: string | null;
+  data_quality?: string | null;
+  vegetation_source?: string | null;
+  satellite_source?: string | null;
+  generated_at?: string | null;
+}
+export interface VegFeature {
+  type: "Feature";
+  geometry: any;
+  properties: VegProps;
+}
+export interface VegCollection {
+  type: "FeatureCollection";
+  features: VegFeature[];
+}
