@@ -9,12 +9,27 @@ from fastapi.testclient import TestClient
 
 from backend.app.main import app
 from modules.fire_monitoring.active_fire import load_grid as m4_load_grid
+from modules.ignition_risk import interface as ignition_risk
+from modules.ignition_risk.features import (
+    saturation_vapor_pressure_kpa,
+    vpd_from_temperature_humidity,
+)
+from modules.ignition_risk.scenario import apply_weather_deltas
 from modules.shared import grid as shared_grid
 from modules.shared import weather
 from scripts.build_patch_static_features import build as build_static
 
 client = TestClient(app)
 FIXTURE = Path(__file__).parent / "fixtures" / "open_meteo_forecast.json"
+
+
+def scored_patch_id():
+    features = client.get("/api/v1/layers/ignition-risk").json()["features"]
+    return next(
+        feature["properties"]["patch_id"]
+        for feature in features
+        if feature["properties"]["risk_score"] is not None
+    )
 
 
 def test_shared_load_grid_matches_m4():
@@ -62,7 +77,7 @@ def test_live_weather_is_optional():
     assert rows
 
 
-def test_risk_stub_contract():
+def test_rule_based_risk_layer_contract():
     response = client.get("/api/v1/layers/ignition-risk")
     assert response.status_code == 200
     body = response.json()
@@ -75,12 +90,16 @@ def test_risk_stub_contract():
         assert props["patch_id"] in grid_ids
         assert props["layer_type"] == "ignition_risk"
         assert props["data_kind"] == "predicted"
-        assert props["risk_score"] is None
-        assert props["risk_percentile"] is None
-        assert props["risk_band"] == "not_scored"
-        assert props["model_status"] == "not_trained"
-        assert props["data_quality"] == "stub"
-        assert props["observed_at"] is None
+        assert props["risk_score"] is None or 0 <= props["risk_score"] <= 1
+        assert props["risk_percentile"] is None or 0 <= props["risk_percentile"] <= 100
+        assert props["risk_band"] in {"low", "moderate", "high", "extreme", "not_scored"}
+        assert props["model_status"] in {
+            "not_trained", "out_of_season", "missing_weather", "missing_terrain"
+        }
+        assert props["data_quality"] == "illustrative_rule_based"
+        assert props["observed_at"] is not None
+        assert isinstance(props["top_drivers"], list)
+        assert isinstance(props["warnings"], list)
         assert math.isfinite(props["row"]) and math.isfinite(props["col"])
 
 
@@ -89,6 +108,13 @@ def test_unknown_patch_and_status():
     status = client.get("/api/v1/layers/ignition-risk/status")
     assert status.status_code == 200
     assert status.json()["model_status"] == "not_trained"
+    card = client.get("/api/v1/layers/ignition-risk/model-card")
+    assert card.status_code == 200
+    assert card.json()["status"] == "rule-based index, not trained"
+    assert card.json()["meaning"] == (
+        "Relative estimated chance of a new satellite-detected fire in a 500 m "
+        "patch in the next 24 h; not a warning and not a calibrated probability."
+    )
 
 
 @pytest.mark.parametrize(
@@ -106,7 +132,7 @@ def test_scenario_rejects_out_of_range(body, detail):
 
 
 def test_scenario_contract():
-    known_patch = shared_grid.load_grid().sort_values("patch_id").iloc[0]["patch_id"]
+    known_patch = scored_patch_id()
     response = client.post("/api/v1/simulations/weather", json={
         "delta_temp_c": 3,
         "delta_wind_pct": 20,
@@ -116,16 +142,124 @@ def test_scenario_contract():
     assert response.status_code == 200
     feature = response.json()["features"][0]["properties"]
     assert feature["data_kind"] == "scenario"
-    assert feature["risk_score"] is None
-    assert feature["baseline_risk_score"] is None
-    assert feature["risk_change"] is None
+    assert feature["risk_score"] is not None
+    assert feature["baseline_risk_score"] is not None
+    assert feature["risk_change"] is not None
     assert feature["scenario"]["delta_temp_c"] == 3
+
+
+def test_zero_delta_scenario_matches_baseline_exactly():
+    known_patch = scored_patch_id()
+    baseline = client.get(f"/api/v1/patches/{known_patch}/ignition-risk").json()
+    scenario = client.post("/api/v1/simulations/weather", json={
+        "patch_ids": [known_patch],
+    }).json()["features"][0]["properties"]
+    assert scenario["risk_score"] == baseline["risk_score"]
+    assert scenario["baseline_risk_score"] == baseline["risk_score"]
+    assert scenario["risk_change"] == 0
+
+
+def test_temperature_scenario_holds_vapor_pressure_fixed():
+    baseline = {
+        "temperature_2m_max_c": 30.0,
+        "relative_humidity_2m_min_pct": 20.0,
+        "wind_speed_ms": 4.0,
+        "precipitation_mm": 1.0,
+    }
+    updated = apply_weather_deltas(baseline, 5, 0, 0)
+    original_vapor_pressure = (
+        saturation_vapor_pressure_kpa(baseline["temperature_2m_max_c"])
+        * baseline["relative_humidity_2m_min_pct"] / 100
+    )
+    updated_vapor_pressure = (
+        saturation_vapor_pressure_kpa(updated["temperature_2m_max_c"])
+        * updated["relative_humidity_2m_min_pct"] / 100
+    )
+    assert updated["relative_humidity_2m_min_pct"] < baseline["relative_humidity_2m_min_pct"]
+    assert updated_vapor_pressure == pytest.approx(original_vapor_pressure)
+    assert updated["vpd_kpa"] > vpd_from_temperature_humidity(
+        baseline["temperature_2m_max_c"],
+        baseline["relative_humidity_2m_min_pct"],
+    )
+
+
+def test_patch_endpoint_returns_rule_based_risk():
+    known_patch = shared_grid.load_grid().sort_values("patch_id").iloc[0]["patch_id"]
+    response = client.get(f"/api/v1/patches/{known_patch}/ignition-risk")
+    assert response.status_code == 200
+    props = response.json()
+    assert props["patch_id"] == known_patch
+    assert props["data_kind"] == "predicted"
+    assert "warnings" in props
+
+
+def test_out_of_season_returns_null_risk():
+    response = client.get(
+        "/api/v1/layers/ignition-risk",
+        params={"valid_at": "2026-11-29T12:00:00Z"},
+    )
+    props = response.json()["features"][0]["properties"]
+    assert props["risk_score"] is None
+    assert props["model_status"] == "out_of_season"
+    assert "out_of_season" in props["warnings"]
+
+
+def test_missing_weather_returns_null_risk(monkeypatch):
+    class MissingWeatherProvider:
+        def default_valid_at(self):
+            return "2026-08-15T12:00:00Z"
+
+        def get_weather(self, lat, lon, valid_at):
+            return None
+
+    monkeypatch.setattr(ignition_risk, "WEATHER_PROVIDER", MissingWeatherProvider())
+    patch_id = shared_grid.load_grid().sort_values("patch_id").iloc[0]["patch_id"]
+    response = client.get(f"/api/v1/patches/{patch_id}/ignition-risk")
+    assert response.status_code == 200
+    props = response.json()
+    assert props["risk_score"] is None
+    assert props["model_status"] == "missing_weather"
+    assert "missing_weather" in props["warnings"]
+
+
+def test_missing_terrain_returns_null_risk(monkeypatch):
+    table = ignition_risk._load_static_features().copy()
+    patch_id = shared_grid.load_grid().sort_values("patch_id").iloc[0]["patch_id"]
+    table.loc[table["patch_id"] == patch_id, "slope_deg"] = float("nan")
+    monkeypatch.setattr(ignition_risk, "_load_static_features", lambda: table)
+    response = client.get(f"/api/v1/patches/{patch_id}/ignition-risk")
+    assert response.status_code == 200
+    props = response.json()
+    assert props["risk_score"] is None
+    assert props["model_status"] == "missing_terrain"
+    assert "missing_terrain" in props["warnings"]
+
+
+def test_scenario_with_incomplete_weather_returns_null_risk(monkeypatch):
+    class PartialWeatherProvider:
+        def default_valid_at(self):
+            return "2026-08-15T12:00:00Z"
+
+        def get_weather(self, lat, lon, valid_at):
+            return {"vpd_kpa": 2.0, "wind_speed_ms": 4.0}
+
+    monkeypatch.setattr(ignition_risk, "WEATHER_PROVIDER", PartialWeatherProvider())
+    patch_id = scored_patch_id()
+    response = client.post("/api/v1/simulations/weather", json={
+        "delta_temp_c": 1,
+        "patch_ids": [patch_id],
+    })
+    assert response.status_code == 200
+    props = response.json()["features"][0]["properties"]
+    assert props["risk_score"] is None
+    assert props["model_status"] == "missing_weather"
 
 
 def test_openapi_documents_m3_response_schemas():
     schema = app.openapi()
     assert "/api/v1/layers/ignition-risk" in schema["paths"]
     assert "/api/v1/layers/ignition-risk/status" in schema["paths"]
+    assert "/api/v1/layers/ignition-risk/model-card" in schema["paths"]
     assert "/api/v1/patches/{patch_id}/ignition-risk" in schema["paths"]
     assert "/api/v1/weather/forecast" in schema["paths"]
     assert "/api/v1/simulations/weather" in schema["paths"]

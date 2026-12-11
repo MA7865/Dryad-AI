@@ -49,6 +49,14 @@ button, select, input { font: inherit; color: inherit; }
 /* panels */
 .left { position: absolute; z-index: 5; top: 54px; left: 12px; width: 236px; max-height: calc(100% - 170px); overflow: auto; padding: 12px; }
 .right { position: absolute; z-index: 5; top: 128px; right: 12px; bottom: 100px; width: 360px; overflow: auto; padding: 14px; }
+.safe-route { position: absolute; z-index: 7; top: 54px; right: 12px; width: 310px; max-height: calc(100% - 170px); overflow: auto; padding: 12px; }
+.safe-route-error { position: absolute; z-index: 8; top: 54px; right: 334px; max-width: 300px; }
+.route-point { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 10px; }
+.route-point span { color: var(--muted); }
+.route-select { width: 100%; }
+.route-actions { display: flex; justify-content: space-between; gap: 8px; margin: 10px 0; }
+.route-stats { margin-top: 10px; }
+.route-value { font-family: var(--mono); font-size: 18px; }
 .bottom { position: absolute; z-index: 5; left: 260px; right: 12px; bottom: 12px; padding: 10px 14px; }
 .bottom.shift { right: 384px; }
 .stack > * + * { margin-top: 2px; }
@@ -129,5 +137,7 @@ code { font-family: var(--mono); font-size: 11px; background: rgba(255,255,255,.
   .left.open { display: block; }
   .bottom, .bottom.shift { left: 12px; right: 12px; }
   .right { left: 12px; right: 12px; top: auto; bottom: 100px; width: auto; height: 50%; }
+  .safe-route { left: 12px; right: 12px; top: 54px; width: auto; max-height: 55%; }
+  .safe-route-error { left: 12px; right: 12px; top: auto; bottom: 90px; max-width: none; }
 }
 .chip2.warn { color: var(--warn); border-color: var(--warn); }

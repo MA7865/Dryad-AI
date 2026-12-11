@@ -1,0 +1,135 @@
+{
+  "attempt": 2,
+  "unit": "weather point x day",
+  "best_model": "logistic",
+  "oof_pr_auc": {
+    "logistic": 0.04290356267559412,
+    "hist_gradient_boosting": 0.036250908693175384,
+    "vpd_only": 0.02972763028742891,
+    "season_only": 0.02321649436659462,
+    "chance": 0.020506716084786342
+  },
+  "gate_gain": 0.44322175231494976,
+  "gate_passed": true,
+  "features": [
+    "vpd_kpa",
+    "temp_c",
+    "rh_pct",
+    "wind_speed_ms",
+    "wind_gust_ms",
+    "precip_prev_1d",
+    "precip_prev_7d",
+    "precip_prev_30d",
+    "vpd_3d_max",
+    "vpd_7d_mean",
+    "doy",
+    "log_n_burnable",
+    "mean_elev",
+    "mean_slope",
+    "fuelshare_grass",
+    "fuelshare_grass_shrub",
+    "fuelshare_shrub",
+    "fuelshare_slash",
+    "fuelshare_timber_litter",
+    "fuelshare_timber_understory",
+    "fuelshare_urban_or_nonburnable"
+  ],
+  "rule": {
+    "min_relative_gain": 0.1,
+    "calibration_ratio": [
+      0.5,
+      2.0
+    ],
+    "calibration_min_spearman": 0.8,
+    "bootstrap_resamples": 1000,
+    "bootstrap_unit": "year-week blocks, all points together"
+  },
+  "versions": {
+    "scikit-learn": "1.6.1",
+    "pandas": "2.2.3",
+    "numpy": "2.4.6"
+  },
+  "verdict": "rule-based index, not trained",
+  "test": {
+    "pr_auc_model": 0.010377775769501617,
+    "pr_auc_vpd_only": 0.008654926753086517,
+    "chance": 0.007947338845628964,
+    "relative_gain": 0.19905991876831286,
+    "gain_ci95": [
+      -0.0010958663978147042,
+      0.005450392659961953
+    ],
+    "calibration_ratio": 2.3873561454175993,
+    "calibration_rank_corr": 0.5878787878787878,
+    "brier_model": 0.008240047683658458,
+    "brier_constant_rate": 0.008041916607537183,
+    "calibration_bins": [
+      {
+        "predicted": 0.001414,
+        "observed": 0.004013
+      },
+      {
+        "predicted": 0.004034,
+        "observed": 0.006423
+      },
+      {
+        "predicted": 0.006704,
+        "observed": 0.008029
+      },
+      {
+        "predicted": 0.009888,
+        "observed": 0.006822
+      },
+      {
+        "predicted": 0.013212,
+        "observed": 0.012043
+      },
+      {
+        "predicted": 0.016735,
+        "observed": 0.006825
+      },
+      {
+        "predicted": 0.020896,
+        "observed": 0.008427
+      },
+      {
+        "predicted": 0.026039,
+        "observed": 0.007627
+      },
+      {
+        "predicted": 0.033828,
+        "observed": 0.007226
+      },
+      {
+        "predicted": 0.056977,
+        "observed": 0.012039
+      }
+    ]
+  },
+  "top_features": [
+    [
+      "log_n_burnable",
+      0.0021258107954472663
+    ],
+    [
+      "wind_speed_ms",
+      0.0014032109589998357
+    ],
+    [
+      "vpd_7d_mean",
+      0.0007382227406771535
+    ],
+    [
+      "rh_pct",
+      0.0007230537176626355
+    ],
+    [
+      "temp_c",
+      0.0007163533569726609
+    ],
+    [
+      "fuelshare_timber_understory",
+      0.00031956211255157636
+    ]
+  ]
+}

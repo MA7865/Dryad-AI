@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from backend.app.api import fires, forest_health, ignition_risk, vegetation, weather
+from backend.app.api import fires, forest_health, ignition_risk, routing, vegetation, weather
 
 import os
 
@@ -23,6 +23,9 @@ app.include_router(weather.router)
 
 # Member 4 - Fire monitoring and spread
 app.include_router(fires.router)
+
+# Risk-aware routes over the shared patch grid
+app.include_router(routing.router)
 
 
 @app.get("/")
