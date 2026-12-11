@@ -16,7 +16,8 @@ from modules.ignition_risk.features import (
     score_features,
 )
 from modules.ignition_risk.scenario import apply_weather_deltas
-from modules.ignition_risk.weather_provider import FixtureWeatherProvider, WeatherProvider
+from modules.ignition_risk.weather_provider import WeatherProvider, create_weather_provider
+from modules.shared import weather as weather_client
 from modules.shared.grid import load_grid, reload_data as reload_grid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +39,7 @@ MODEL_CARD = {
     },
     "known_limitations": [
         "The score is an uncalibrated heuristic, not a probability or warning.",
-        "The default August weather values are an illustrative offline fixture, not a live forecast.",
+        "Fixture mode uses illustrative August weather; forecast mode uses Open-Meteo hourly forecasts.",
         "The rule weights and normalization ranges are provisional and have not been trained or validated.",
         "Fuel group and burnable fraction fall back to a binary proxy when only the Shaver static table is available.",
         "Foothill warnings use a provisional 600 m elevation floor until training data establishes its observed range.",
@@ -47,7 +48,7 @@ MODEL_CARD = {
     "rule_config": RULE_CONFIG,
 }
 
-WEATHER_PROVIDER: WeatherProvider = FixtureWeatherProvider()
+WEATHER_PROVIDER: WeatherProvider = create_weather_provider()
 
 
 def _utc_now() -> str:
@@ -315,8 +316,19 @@ def get_status() -> dict:
         "model_version": RULE_CONFIG["model_version"],
         "model_status": "not_trained",
         "error": None,
-        "data_source": "illustrative offline August baseline fixture",
+        "data_source": WEATHER_PROVIDER.source,
         "status": "rule-based index, not trained",
+    }
+
+
+def get_forecast(hours: int) -> dict:
+    rows = weather_client.get_forecast([(37.08, -119.38)], hours)
+    return {
+        "data_kind": "forecast",
+        "source": "Open-Meteo",
+        "generated_at": _utc_now(),
+        "timezone": "UTC",
+        "hourly": rows,
     }
 
 

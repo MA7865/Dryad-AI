@@ -45,6 +45,13 @@ export function rampColor(p: number | null | undefined): string {
   return RAMP[Math.min(4, Math.max(0, Math.ceil(p / 20) - 1))];
 }
 
+function scoreColor(score: number | null | undefined): string {
+  if (score == null) return GREY;
+  const position = Math.max(0, Math.min(1, score)) * (RAMP.length - 1);
+  const lower = Math.floor(position);
+  return mix(RAMP[lower], RAMP[Math.min(lower + 1, RAMP.length - 1)], position - lower);
+}
+
 export function diffColor(delta: number | null): string {
   if (delta == null) return GREY;
   const t = Math.max(-1, Math.min(1, delta / 40));
@@ -132,14 +139,12 @@ export const M3_LAYERS: LayerDef[] = [
     module: "M3",
     label: "Ignition risk index (rule-based)",
     blurb: "Relative index of a new satellite-detected fire in a 500 m patch over the next 24 h. Not a warning.",
-    legend: [
-      { color: RISK_COLORS.low, label: "Low" },
-      { color: RISK_COLORS.moderate, label: "Moderate" },
-      { color: RISK_COLORS.high, label: "High" },
-      { color: GREY, label: "Not scored" },
-    ],
-    legendNote: RISK_NOTE,
-    color: (c) => RISK_COLORS[c.riskProps?.risk_band ?? "not_scored"] ?? GREY,
+    legend: RAMP.map((color, i) => ({
+      color,
+      label: ["0.00", "0.25", "0.50", "0.75", "1.00"][i],
+    })).concat([{ color: GREY, label: "Not scored" }]),
+    legendNote: "Colour is the continuous 0-1 index; it is not a probability. Risk band is shown in patch details. " + RISK_NOTE,
+    color: (c) => scoreColor(c.riskProps?.risk_score),
   },
   {
     id: "risk-rank",

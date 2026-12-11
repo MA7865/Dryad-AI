@@ -8,6 +8,7 @@ from backend.app.schemas.ignition_risk import (
     ScenarioInput,
 )
 from modules.ignition_risk import interface
+from modules.shared.weather import WeatherError
 
 router = APIRouter(prefix="/api/v1", tags=["ignition-risk"])
 
@@ -34,6 +35,8 @@ def ignition_risk_layer(valid_at: str | None = None) -> dict:
         return interface.get_risk_layer(valid_at)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except WeatherError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "60"}) from exc
 
 
 @router.get(
@@ -59,7 +62,12 @@ def ignition_risk_model_card() -> dict:
     summary="Get one patch's M3 ignition-risk score",
 )
 def ignition_risk_patch(patch_id: str, valid_at: str | None = None) -> dict:
-    result = interface.get_patch_risk(patch_id, valid_at)
+    try:
+        result = interface.get_patch_risk(patch_id, valid_at)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except WeatherError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "60"}) from exc
     if result is None:
         raise HTTPException(status_code=404, detail=f"Unknown patch_id: {patch_id}")
     return result
@@ -72,10 +80,15 @@ def ignition_risk_patch(patch_id: str, valid_at: str | None = None) -> dict:
 )
 def weather_scenario(body: ScenarioInput) -> dict:
     _validate_scenario(body)
-    return interface.run_scenario(
-        body.delta_temp_c,
-        body.delta_wind_pct,
-        body.delta_precip_pct,
-        body.valid_at,
-        body.patch_ids,
-    )
+    try:
+        return interface.run_scenario(
+            body.delta_temp_c,
+            body.delta_wind_pct,
+            body.delta_precip_pct,
+            body.valid_at,
+            body.patch_ids,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except WeatherError as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "60"}) from exc

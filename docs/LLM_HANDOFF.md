@@ -1,4 +1,4 @@
-# Dryad-AI / AI Forest Sentinel: LLM Handoff
+# DRYAD AI: LLM Handoff
 
 ## Purpose
 

@@ -15,6 +15,11 @@ from modules.ignition_risk.features import (
     vpd_from_temperature_humidity,
 )
 from modules.ignition_risk.scenario import apply_weather_deltas
+from modules.ignition_risk.weather_provider import (
+    FixtureWeatherProvider,
+    OpenMeteoWeatherProvider,
+    create_weather_provider,
+)
 from modules.shared import grid as shared_grid
 from modules.shared import weather
 from scripts.build_patch_static_features import build as build_static
@@ -69,6 +74,61 @@ def test_weather_fixture_offline(monkeypatch):
     assert rows[0]["wind_speed_ms"] == 5
     assert rows[0]["time"].endswith("Z")
     assert rows[0]["vpd_kpa"] is not None
+
+
+def test_weather_provider_defaults_to_fixture(monkeypatch):
+    monkeypatch.delenv("M3_WEATHER_SOURCE", raising=False)
+    assert isinstance(create_weather_provider(), FixtureWeatherProvider)
+    assert isinstance(create_weather_provider("forecast"), OpenMeteoWeatherProvider)
+    with pytest.raises(ValueError, match="M3_WEATHER_SOURCE"):
+        create_weather_provider("unknown")
+
+
+def test_open_meteo_provider_aggregates_and_caches_24_hour_forecast(monkeypatch):
+    provider = OpenMeteoWeatherProvider()
+    start = pd.Timestamp(provider.default_valid_at())
+    calls = []
+
+    def fake_forecast(points, hours):
+        calls.append((points, hours))
+        return [
+            {
+                "lat": lat,
+                "lon": lon,
+                "time": (start + pd.Timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "temp_c": 20.0 + hour / 10,
+                "rh_pct": 50.0 - hour / 2,
+                "wind_speed_ms": 2.0 + hour / 10,
+                "precip_mm": 0.1,
+            }
+            for lat, lon in points
+            for hour in range(hours)
+        ]
+
+    monkeypatch.setattr(weather, "get_forecast", fake_forecast)
+    result = provider.get_weather(*provider.points[0], provider.default_valid_at())
+    assert result is not None
+    assert result["temperature_2m_max_c"] == pytest.approx(22.3)
+    assert result["relative_humidity_2m_min_pct"] == pytest.approx(38.5)
+    assert result["wind_speed_ms"] == pytest.approx(4.3)
+    assert result["precipitation_mm"] == pytest.approx(2.4)
+    assert result["source"] == "Open-Meteo hourly forecast"
+    assert result["weather_used_at"] is None
+
+    assert provider.get_weather(*provider.points[1], provider.default_valid_at()) is not None
+    assert len(calls) == 1
+    assert calls[0][1] == provider.FORECAST_HOURS
+
+
+def test_weather_forecast_endpoint_uses_shared_open_meteo_client(monkeypatch):
+    fixture = json.loads(FIXTURE.read_text())
+    monkeypatch.setattr(weather, "_request", lambda *args, **kwargs: fixture)
+    response = client.get("/api/v1/weather/forecast", params={"hours": 2})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "Open-Meteo"
+    assert body["data_kind"] == "forecast"
+    assert len(body["hourly"]) == 2
 
 
 @pytest.mark.live
@@ -220,6 +280,23 @@ def test_missing_weather_returns_null_risk(monkeypatch):
     assert props["risk_score"] is None
     assert props["model_status"] == "missing_weather"
     assert "missing_weather" in props["warnings"]
+
+
+def test_weather_provider_errors_return_service_unavailable(monkeypatch):
+    class UnavailableWeatherProvider:
+        source = "Open-Meteo hourly forecast"
+
+        def default_valid_at(self):
+            return "2026-08-15T12:00:00Z"
+
+        def get_weather(self, lat, lon, valid_at):
+            raise weather.WeatherError("forecast service unavailable")
+
+    monkeypatch.setattr(ignition_risk, "WEATHER_PROVIDER", UnavailableWeatherProvider())
+    response = client.get("/api/v1/layers/ignition-risk")
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "60"
+    assert response.json()["detail"] == "forecast service unavailable"
 
 
 def test_missing_terrain_returns_null_risk(monkeypatch):

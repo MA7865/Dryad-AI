@@ -87,8 +87,8 @@ export default function App() {
   const riskData = scenario && !scen.loading && !scen.error && scen.data ? scen.data : risk.data;
   const allOneBand = !!(isRisk && riskData && riskData.features.length > 0 &&
     new Set(riskData.features.map((f) => f.properties.risk_band)).size === 1);
-  const legendNote = allOneBand
-    ? layer.legendNote + " Every patch currently falls in the same band, so use Risk rank to compare patches."
+  const legendNote = allOneBand && layer.id === "risk"
+    ? layer.legendNote + " Every patch currently falls in the same band; Risk rank shows relative differences."
     : layer.legendNote;
 
   // M4 overlays, fetched only when switched on.
@@ -258,7 +258,7 @@ export default function App() {
 
       <div className="hud-top">
         <button className="ghost menu-btn" onClick={() => setMenu(!menu)}>Layers</button>
-        <div className="brand"><span className="logo" />FOREST SENTINEL<span className="sub">/ SHAVER LAKE · {layer.module}</span></div>
+        <div className="brand"><span className="logo" />DRYAD AI<span className="sub">/ SHAVER LAKE · {layer.module}</span></div>
         <span className="spacer" />
         <span className={`dot ${chip.tone}`} title={chip.title} />
         <span className="mono small" title={chip.title}>{chip.text}</span>
