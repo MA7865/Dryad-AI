@@ -14,7 +14,8 @@ interface Props {
   frameIndex: number;
   cutoffs?: { elevated: number; high: number };
   veg?: VegProps | null;
-  vegState: "loading" | "error" | "ready";
+  vegState: "idle" | "loading" | "error" | "ready";
+  onOpenVeg: () => void;
   onClose: () => void;
 }
 
@@ -108,6 +109,16 @@ export default function PatchDetails(p: Props) {
   const live = d?.live ?? null;
   const v = p.veg ?? null;
   const flag = v?.detection_status ?? "not_evaluated";
+  const px = (v as unknown as { valid_pixel_count?: number | null } | null)?.valid_pixel_count;
+
+  // Facts that explain a "not evaluated" patch (taken from the fields M2 supplies).
+  const reasons: string[] = [];
+  if (v && flag === "not_evaluated") {
+    if (v.burn_status && v.burn_status !== "unburned") reasons.push(`burn status ${v.burn_status}`);
+    if (!v.vegetation_class) reasons.push("no vegetation class");
+    else if (v.ndvi_threshold == null) reasons.push("no threshold for its vegetation class");
+    if (v.anomaly_eligible === false) reasons.push("not eligible for detection");
+  }
 
   return (
     <div>
@@ -175,18 +186,24 @@ export default function PatchDetails(p: Props) {
           </div>
           {s ? <LineChart frames={p.frames} values={s[chosen.key]} current={p.frameIndex} digits={chosen.digits} /> : <p className="muted">–</p>}
 
-          <details className="more">
+          <details
+            className="more"
+            onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) p.onOpenVeg(); }}
+          >
             <summary>VEGETATION · M2</summary>
-            {p.vegState === "loading" && <p className="muted">Loading…</p>}
+            {(p.vegState === "loading" || p.vegState === "idle") && <p className="muted">Loading M2 layer…</p>}
             {p.vegState === "error" && <p className="muted">M2 layer unavailable.</p>}
             {p.vegState === "ready" && (v ? (
               <>
                 <div className="kv"><span>Class</span><span className="mono">{v.vegetation_class ?? "–"}</span></div>
+                <div className="kv"><span>Class evidence</span><span className="mono">{px == null ? "–" : `${px} reference pixel${px === 1 ? "" : "s"}`}</span></div>
                 <div className="kv"><span>Anomaly flag</span><span><Pill text={FLAG_TEXT[flag] ?? flag} color={FLAG_PILL[flag] ?? "#7f918a"} /></span></div>
                 <div className="kv"><span>NDVI change</span><span className="mono">{fmt(v.ndvi_anomaly, 3)}{v.ndvi_flag ? " ▼" : ""}</span></div>
                 <div className="kv"><span>NDMI change</span><span className="mono">{fmt(v.ndmi_anomaly, 3)}{v.ndmi_flag ? " ▼" : ""}</span></div>
                 <div className="kv"><span>Summer {v.year ?? ""} NDVI / NDMI</span><span className="mono">{fmt(v.NDVI, 2)} / {fmt(v.NDMI, 2)}</span></div>
-                {flag === "not_evaluated" && v.anomaly_status && <p className="muted">Not evaluated: {v.anomaly_status}</p>}
+                {flag === "not_evaluated" && (
+                  <p className="muted">Not evaluated: {reasons.length ? reasons.join("; ") : "reason not provided by M2"}.</p>
+                )}
                 <p className="muted">Exploratory statistical flag on unusually negative change. Not a diagnosis or confirmed disturbance.</p>
               </>
             ) : <p className="muted">No M2 record for this patch.</p>)}
