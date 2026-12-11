@@ -1,13 +1,13 @@
 from fastapi import FastAPI
 
-from backend.app.api import fires, forest_health, ignition_risk, vegetation, weather
+from backend.app.api import fires, forest_health, ignition_risk, routing, vegetation, weather
 
 import os
 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
-app = FastAPI(title="Dryad.AI API")
+app = FastAPI(title="DRYAD AI API")
 
 # Member 1 - Forest Health
 app.include_router(forest_health.router)
@@ -24,10 +24,13 @@ app.include_router(weather.router)
 # Member 4 - Fire monitoring and spread
 app.include_router(fires.router)
 
+# Risk-aware routes over the shared patch grid
+app.include_router(routing.router)
+
 
 @app.get("/")
 def root():
     return {
-        "service": "Dryad.AI API",
+        "service": "DRYAD AI API",
         "docs": "/docs"
     }

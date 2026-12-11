@@ -1,4 +1,4 @@
-import type { LayerProps, PatchSeries, VegProps } from "../data/types";
+import type { LayerProps, PatchSeries, RiskProps, VegProps } from "../data/types";
 
 export const GREY = "#BDBDBD";
 const OTHER = "#7f918a";
@@ -19,6 +19,16 @@ export const TREND_COLORS: Record<string, string> = {
 };
 export const RAMP = ["#FAEEDA", "#FAC775", "#EF9F27", "#BA7517", "#854F0B"];
 
+// M3 risk bands as returned by the API (risk_band). Unknown bands fall back to grey.
+export const RISK_COLORS: Record<string, string> = {
+  low: "#3B9E5A",
+  moderate: "#E0A526",
+  high: "#C8452F",
+  very_high: "#7B1E1E",
+  extreme: "#7B1E1E",
+  not_scored: GREY,
+};
+
 function rgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -34,6 +44,13 @@ export function mix(a: string, b: string, t: number): string {
 export function rampColor(p: number | null | undefined): string {
   if (p == null) return GREY;
   return RAMP[Math.min(4, Math.max(0, Math.ceil(p / 20) - 1))];
+}
+
+function scoreColor(score: number | null | undefined): string {
+  if (score == null) return GREY;
+  const position = Math.max(0, Math.min(1, score)) * (RAMP.length - 1);
+  const lower = Math.floor(position);
+  return mix(RAMP[lower], RAMP[Math.min(lower + 1, RAMP.length - 1)], position - lower);
 }
 
 export function diffColor(delta: number | null, scale = 40): string {
@@ -81,11 +98,17 @@ export function computeVegStats(features: { properties: VegProps }[]): VegStats 
   };
 }
 
+// Percentiles from the API are already 0-100.
+function pct100(p: number | null | undefined): number | null {
+  return p ?? null;
+}
+
 export interface ColorCtx {
   frameIndex: number;
   series?: PatchSeries;
   liveProps?: LayerProps;
   staticProps?: LayerProps;
+  riskProps?: RiskProps;
   live: boolean;
   veg?: VegProps;
   vegStats?: VegStats;
@@ -107,7 +130,7 @@ export interface LayerDef {
   id: string;
   module: "M1" | "M2" | "M3" | "M4";
   label: string;
-  short: string;
+  short?: string;
   blurb: string;
   legend: LegendItem[];
   legendFor?: (s?: VegStats) => LegendItem[];
@@ -172,6 +195,60 @@ export const M1_LAYERS: LayerDef[] = [
   },
 ];
 
+const RISK_NOTE =
+  "Rule-based index, not a trained model. Weights are provisional and uncalibrated. Not a probability and not a warning.";
+
+export const M3_LAYERS: LayerDef[] = [
+  {
+    id: "risk",
+    module: "M3",
+    label: "Ignition risk index (rule-based)",
+    short: "Ignition risk",
+    blurb: "Relative index of a new satellite-detected fire in a 500 m patch over the next 24 h. Not a warning.",
+    legend: RAMP.map((color, i) => ({
+      color,
+      label: ["0.00", "0.25", "0.50", "0.75", "1.00"][i],
+    })).concat([{ color: GREY, label: "Not scored" }]),
+    legendNote: "Colour is the continuous 0-1 index; it is not a probability. Risk band is shown in patch details. " + RISK_NOTE,
+    color: (c) => scoreColor(c.riskProps?.risk_score),
+  },
+  {
+    id: "risk-rank",
+    module: "M3",
+    label: "Risk rank within Shaver Lake",
+    short: "Risk rank",
+    blurb: "Rank of each scored patch among all scored patches. Shows differences when most patches share one band.",
+    legend: [
+      ...RAMP.map((color, i) => ({
+        color,
+        label: ["Lowest fifth", "Second fifth", "Middle fifth", "Fourth fifth", "Highest fifth"][i],
+      })),
+      { color: GREY, label: "Not scored" },
+    ],
+    legendNote: "Colour is rank, not absolute risk. " + RISK_NOTE,
+    color: (c) => rampColor(pct100(c.riskProps?.risk_percentile)),
+  },
+  {
+    id: "risk-change",
+    module: "M3",
+    label: "Risk change vs baseline",
+    short: "Risk change",
+    blurb: "How the what-if weather scenario moves each patch's index. Apply a scenario to see it.",
+    legend: [
+      { color: diffColor(40), label: "Risk fell" },
+      { color: diffColor(0), label: "No change" },
+      { color: diffColor(-40), label: "Risk rose" },
+      { color: GREY, label: "Not scored or no scenario" },
+    ],
+    legendNote: "Needs an applied what-if scenario. A scenario is an estimate, not a forecast. " + RISK_NOTE,
+    color: (c) => {
+      const d = c.riskProps?.risk_change;
+      // risk_score is on a 0-1 scale, so a change of 0.1 fills the colour scale
+      return diffColor(d == null ? null : -d * 400);
+    },
+  },
+];
+
 export const M2_LAYERS: LayerDef[] = [
   {
     id: "veg_class",
@@ -232,9 +309,8 @@ export const M2_LAYERS: LayerDef[] = [
   },
 ];
 
-export const LAYERS: LayerDef[] = [...M1_LAYERS, ...M2_LAYERS];
-export const GROUP_TITLES: Record<string, string> = { M1: "Forest health", M2: "Vegetation" };
+export const LAYERS: LayerDef[] = [...M1_LAYERS, ...M2_LAYERS, ...M3_LAYERS];
+export const GROUP_TITLES: Record<string, string> = { M1: "Forest health", M2: "Vegetation", M3: "Ignition risk" };
 export const PLACEHOLDERS = [
-  { module: "M3", label: "Ignition risk and weather" },
   { module: "M4", label: "Active fire and perimeters" },
 ];

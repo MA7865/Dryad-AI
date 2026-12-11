@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { PatchCollection } from "../data/types";
+import type { OverlayCollection, PatchCollection, RouteWaypoint, RoutingResult } from "../data/types";
 const CARTO_API_KEY = import.meta.env.VITE_CARTO_API_KEY;
 const BOUNDS: [[number, number], [number, number]] = [[-119.53, 36.98], [-119.22, 37.22]];
+const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
 interface Props {
   geometry: PatchCollection;
@@ -14,6 +15,16 @@ interface Props {
   showBurned: boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  routingActive: boolean;
+  routePoints: { start: RouteWaypoint | null; end: RouteWaypoint | null };
+  routeResult: RoutingResult | null;
+  onRoutePoint: (lat: number, lon: number) => void;
+  // M4 overlays
+  perimeters: OverlayCollection | null;
+  fires: OverlayCollection | null;
+  showPerimeters: boolean;
+  showFires: boolean;
+  perimFromYear: number;
 }
 
 export default function ForestMap(p: Props) {
@@ -23,6 +34,10 @@ export default function ForestMap(p: Props) {
   const ids = useRef<string[]>(p.geometry.features.map((f) => f.properties.patch_id));
   const onSelectRef = useRef(p.onSelect);
   onSelectRef.current = p.onSelect;
+  const routingActiveRef = useRef(p.routingActive);
+  routingActiveRef.current = p.routingActive;
+  const onRoutePointRef = useRef(p.onRoutePoint);
+  onRoutePointRef.current = p.onRoutePoint;
   const [ready, setReady] = useState(false);
 
   // Create the map once.
@@ -36,7 +51,7 @@ export default function ForestMap(p: Props) {
         sources: {
           dark: {
             type: "raster",
-            tiles: ["a", "b", "c"].map((s) => `https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_5hjv_1_12532b4f7631c49c40b35f9c`),
+            tiles: [`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png${CARTO_API_KEY ? `?key=${encodeURIComponent(CARTO_API_KEY)}` : ""}`],
             tileSize: 256, maxzoom: 19,
             attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
           },
@@ -65,6 +80,10 @@ export default function ForestMap(p: Props) {
 
     map.on("load", () => {
       map.addSource("patches", { type: "geojson", data: p.geometry as any, promoteId: "patch_id" });
+      map.addSource("routes", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("route-points", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addSource("perimeters", { type: "geojson", data: EMPTY });
+      map.addSource("fires", { type: "geojson", data: EMPTY });
       // Two fill layers take turns: colours are written to the hidden one, then the layers cross-fade.
       for (const k of ["a", "b"] as const) {
         map.addLayer({
@@ -87,15 +106,66 @@ export default function ForestMap(p: Props) {
         layout: { visibility: "none" },
         paint: { "line-color": "#35566F", "line-width": 1.2, "line-opacity": 0.9 },
       });
+      // M4 historical perimeters: dashed amber outline (historical, observed final burn areas).
+      map.addLayer({
+        id: "perimeters-fill", type: "fill", source: "perimeters",
+        layout: { visibility: "none" },
+        paint: { "fill-color": "#e8a33d", "fill-opacity": 0.1 },
+      });
+      map.addLayer({
+        id: "perimeters-line", type: "line", source: "perimeters",
+        layout: { visibility: "none" },
+        paint: { "line-color": "#e8a33d", "line-width": 1.6, "line-dasharray": [3, 2] },
+      });
+      // M4 satellite thermal detections: red (observed, not confirmed fires).
+      map.addLayer({
+        id: "fires-fill", type: "fill", source: "fires",
+        layout: { visibility: "none" },
+        paint: { "fill-color": "#ff3b30", "fill-opacity": 0.35 },
+      });
+      map.addLayer({
+        id: "fires-point", type: "circle", source: "fires",
+        filter: ["==", ["geometry-type"], "Point"],
+        layout: { visibility: "none" },
+        paint: {
+          "circle-radius": 5,
+          "circle-color": "#ff3b30",
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+        },
+      });
       map.addLayer({
         id: "selected", type: "line", source: "patches",
         filter: ["==", ["get", "patch_id"], ""],
         paint: { "line-color": "#5cffc8", "line-width": 2.5 },
       });
+      map.addLayer({
+        id: "route-shortest", type: "line", source: "routes",
+        filter: ["==", ["get", "route_type"], "shortest"],
+        paint: { "line-color": "#b9c0c5", "line-width": 3, "line-dasharray": [2, 2] },
+      });
+      map.addLayer({
+        id: "route-safest", type: "line", source: "routes",
+        filter: ["==", ["get", "route_type"], "safest"],
+        paint: { "line-color": "#5cffc8", "line-width": 5 },
+      });
+      map.addLayer({
+        id: "route-markers", type: "circle", source: "route-points",
+        paint: {
+          "circle-radius": 7,
+          "circle-color": ["match", ["get", "role"], "start", "#5cffc8", "end", "#ff8d68", "#ffffff"],
+          "circle-stroke-color": "#071014",
+          "circle-stroke-width": 2,
+        },
+      });
       setReady(true);
     });
 
     map.on("click", (e) => {
+      if (routingActiveRef.current) {
+        onRoutePointRef.current(e.lngLat.lat, e.lngLat.lng);
+        return;
+      }
       const f = map.queryRenderedFeatures(e.point, { layers: ["fill-a", "fill-b"] })[0];
       onSelectRef.current(f ? String(f.properties?.patch_id ?? f.id) : null);
     });
@@ -153,6 +223,75 @@ export default function ForestMap(p: Props) {
     if (!map || !ready) return;
     map.setFilter("selected", ["==", ["get", "patch_id"], p.selectedId ?? ""]);
   }, [p.selectedId, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const routeSource = map.getSource("routes") as maplibregl.GeoJSONSource;
+    routeSource.setData({
+      type: "FeatureCollection",
+      features: p.routeResult
+        ? [p.routeResult.routes.shortest, p.routeResult.routes.safest] as unknown as GeoJSON.Feature[]
+        : [],
+    });
+    const pointSource = map.getSource("route-points") as maplibregl.GeoJSONSource;
+    pointSource.setData({
+      type: "FeatureCollection",
+      features: (["start", "end"] as const).flatMap((role) => {
+        const point = p.routePoints[role];
+        return point ? [{
+          type: "Feature" as const,
+          geometry: { type: "Point" as const, coordinates: [point.center_lon, point.center_lat] },
+          properties: { role, patch_id: point.patch_id },
+        }] : [];
+      }),
+    });
+  }, [p.routePoints, p.routeResult, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = p.routingActive ? "crosshair" : "";
+  }, [p.routingActive]);
+
+  // ---- M4 overlays ----
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const vis = p.showPerimeters ? "visible" : "none";
+    for (const id of ["perimeters-fill", "perimeters-line"]) map.setLayoutProperty(id, "visibility", vis);
+  }, [p.showPerimeters, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    (map.getSource("perimeters") as maplibregl.GeoJSONSource).setData(
+      (p.perimeters ?? EMPTY) as unknown as GeoJSON.FeatureCollection,
+    );
+  }, [p.perimeters, ready]);
+
+  // Older records can carry placeholder years, so the year filter keeps features with no year only when "all years" is chosen.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const filter: maplibregl.FilterSpecification = [">=", ["coalesce", ["get", "year"], 0], p.perimFromYear];
+    for (const id of ["perimeters-fill", "perimeters-line"]) map.setFilter(id, filter);
+  }, [p.perimFromYear, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const vis = p.showFires ? "visible" : "none";
+    for (const id of ["fires-fill", "fires-point"]) map.setLayoutProperty(id, "visibility", vis);
+  }, [p.showFires, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    (map.getSource("fires") as maplibregl.GeoJSONSource).setData(
+      (p.fires ?? EMPTY) as unknown as GeoJSON.FeatureCollection,
+    );
+  }, [p.fires, ready]);
 
   return <div ref={box} className="map" />;
 }
