@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type maplibregl from "maplibre-gl";
 import { api, useAsync } from "./data/dryadApi";
 import type { ApiError } from "./data/dryadApi";
 import ErrorBox from "./data/ErrorBox";
@@ -13,6 +14,9 @@ import type { CompareState } from "./timeline/TimelineControls";
 import PatchDetails from "./patches/PatchDetails";
 import ModelCardPanel from "./model/ModelCardPanel";
 import Guide from "./Guide";
+import { useFireLayers } from "./fires/useFireLayers";
+import FireControls from "./fires/FireControls";
+import "./fires/fire.css";
 
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
@@ -58,6 +62,8 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [menu, setMenu] = useState(false);
   const [guide, setGuide] = useState(() => localStorage.getItem("dryad_guide_seen") !== "1");
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
+  const fire = useFireLayers(map); // M4: live detections, perimeters, simulated spread
 
   const detail = useAsync(() => api.patch(selectedId as string), [selectedId], selectedId !== null);
 
@@ -174,6 +180,7 @@ export default function App() {
             showBurned={showBurned}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onMap={setMap}
           />
         ) : (
           <div className="loading">LOADING PATCHES…</div>
@@ -210,6 +217,7 @@ export default function App() {
           liveNote={liveNote}
           compareOn={compare.on && !isLive}
         />
+        <FireControls fire={fire} />
       </aside>
 
       <div className={`bottom glass ${selectedId ? "shift" : ""}`}>

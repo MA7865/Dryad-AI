@@ -1,0 +1,32 @@
+/* Styles for the M4 fire controls and map popups. Only m4-* classes are defined here, so nothing else changes. */
+.m4 .m4-row { border-top: 1px solid rgba(128, 128, 128, 0.25); padding: 8px 0; }
+.m4 .m4-head { display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.m4 .m4-title { flex: 1; }
+.m4 .m4-body { margin: 6px 0 0 22px; display: grid; gap: 6px; font-size: 12.5px; }
+.m4 .m4-note { opacity: 0.8; }
+.m4 .m4-error { color: #ff9e94; background: rgba(255, 99, 85, 0.12); padding: 6px 8px; border-radius: 4px; }
+.m4 .m4-warn { background: rgba(186, 104, 200, 0.14); border-left: 3px solid #ba68c8; padding: 6px 8px; border-radius: 3px; }
+.m4 .m4-link { background: none; border: 0; padding: 0 0 0 8px; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; justify-self: start; }
+.m4 .m4-dot { border-radius: 50%; }
+.m4 .m4-sim { opacity: 0.6; outline: 1.5px dashed #6a1b9a; }
+.m4 .m4-form { display: grid; gap: 6px; }
+.m4 .m4-form label { display: grid; gap: 2px; font-size: 12px; }
+.m4 .m4-form label.check { display: flex; align-items: center; gap: 6px; }
+.m4 .m4-form input:not([type="checkbox"]) { width: 100%; box-sizing: border-box; padding: 4px 6px; background: rgba(255, 255, 255, 0.08); color: #eef3f2; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 4px; font: inherit; }
+.m4 .m4-form input::placeholder { color: rgba(238, 243, 242, 0.5); }
+.m4 .m4-form input:focus-visible { outline: 2px solid #5cffc8; outline-offset: 1px; }
+.m4 .m4-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.m4 .m4-actions { display: flex; gap: 6px; }
+.m4 .m4-btn { padding: 5px 10px; cursor: pointer; background: rgba(255, 255, 255, 0.1); color: #eef3f2; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 4px; font: inherit; }
+.m4 .m4-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.m4 .m4-btn:disabled { cursor: default; opacity: 0.55; }
+.m4 .m4-primary { font-weight: 600; background: #5cffc8; color: #0b1f1a; border-color: #5cffc8; }
+.m4 .m4-primary:hover:not(:disabled) { background: #8dffd9; }
+
+.m4-tag { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 1px 6px; border-radius: 8px; }
+.m4-tag-obs { background: rgba(102, 187, 106, 0.18); color: #81c784; }
+.m4-tag-sim { background: rgba(186, 104, 200, 0.2); color: #e1a8ee; }
+
+.m4-popup { font-size: 12.5px; line-height: 1.45; color: #1d1d1d; }
+.m4-popup-title { font-weight: 700; margin-bottom: 4px; }
+.m4-popup-note { margin-top: 6px; opacity: 0.75; font-style: italic; }

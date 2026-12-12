@@ -6,6 +6,9 @@ from backend.app.main import app
 from modules.fire_monitoring import FirmsError
 
 client = TestClient(app)
+@pytest.fixture(autouse=True)
+def _empty_active_cache():
+    fires._ACTIVE_CACHE.clear()
 EMPTY = {"type": "FeatureCollection", "features": []}
 BODY = {"ignition_lon": -119.4987, "ignition_lat": 37.0140, "target_area_km2": 3.0,
         "wind_dir_deg": 272, "wind_k": 2.0, "seed": 0}

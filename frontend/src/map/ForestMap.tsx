@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { PatchCollection } from "../data/types";
+import { FireMapLayers } from "../fires/fireMapLayers";
 const CARTO_API_KEY = import.meta.env.VITE_CARTO_API_KEY;
 const BOUNDS: [[number, number], [number, number]] = [[-119.53, 36.98], [-119.22, 37.22]];
 
@@ -14,6 +15,7 @@ interface Props {
   showBurned: boolean;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  onMap?: (map: maplibregl.Map | null) => void; // hands the map to other modules (M4 fire layers)
 }
 
 export default function ForestMap(p: Props) {
@@ -23,6 +25,8 @@ export default function ForestMap(p: Props) {
   const ids = useRef<string[]>(p.geometry.features.map((f) => f.properties.patch_id));
   const onSelectRef = useRef(p.onSelect);
   onSelectRef.current = p.onSelect;
+  const onMapRef = useRef(p.onMap);
+  onMapRef.current = p.onMap;
   const [ready, setReady] = useState(false);
 
   // Create the map once.
@@ -93,9 +97,11 @@ export default function ForestMap(p: Props) {
         paint: { "line-color": "#5cffc8", "line-width": 2.5 },
       });
       setReady(true);
+      onMapRef.current?.(map); // after the patch layers, so the fire layers are added on top
     });
 
     map.on("click", (e) => {
+      if (FireMapLayers.isPicking()) return; // the user is choosing an ignition point, not a patch
       const f = map.queryRenderedFeatures(e.point, { layers: ["fill-a", "fill-b"] })[0];
       onSelectRef.current(f ? String(f.properties?.patch_id ?? f.id) : null);
     });
@@ -106,6 +112,7 @@ export default function ForestMap(p: Props) {
 
     mapRef.current = map;
     return () => {
+      onMapRef.current?.(null);
       map.remove();
       mapRef.current = null;
       setReady(false);
