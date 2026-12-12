@@ -28,6 +28,9 @@ export class ApiError extends Error {
   }
 }
 
+export interface ChatMessage { role: "user" | "assistant"; content: string }
+export interface ChatbotReply { answer: string; sources: string[]; success: boolean }
+
 function formatResponseDetail(body: unknown, fallback: string): string {
   if (typeof body !== "object" || body === null) return JSON.stringify(body ?? fallback) ?? fallback;
   const detail = (body as Record<string, unknown>).detail;
@@ -115,6 +118,8 @@ export const api = {
   simulateFireSpread: (request: FireSpreadRequest) =>
     postJson<OverlayCollection>("/api/v1/simulations/fire-spread", request),
   vegetation: () => getJson<VegCollection>("/api/v1/layers/vegetation"),
+  chatbot: (question: string, history: ChatMessage[]) =>
+    postJson<ChatbotReply>("/api/v1/chatbot", { question, history }),
 };
 
 export interface AsyncState<T> {

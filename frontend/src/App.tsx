@@ -19,6 +19,7 @@ import SafeRoutePanel from "./routing/SafeRoutePanel";
 import ScenarioPanel from "./risk/ScenarioPanel";
 import RiskDetails from "./risk/RiskDetails";
 import type { RouteScenarioLine, RouteWaypoint, RoutingResult } from "./data/types";
+import ChatbotWidget from "./chatbot/ChatbotWidget";
 
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
@@ -689,6 +690,7 @@ export default function App() {
         <ModelCardPanel card={card.data} error={card.error} loading={card.loading} onRetry={card.reload} onClose={() => setDrawer(false)} />
       )}
       {guide && <Guide onClose={() => { localStorage.setItem("dryad_guide_seen", "1"); setGuide(false); }} />}
+      <ChatbotWidget />
     </div>
   );
 }
