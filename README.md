@@ -77,3 +77,12 @@ npm.cmd run typecheck
 Set-Location ..
 python -m pytest tests/test_m3_contracts.py -m "not live" -k "weather_provider or weather_forecast_endpoint" -q
 ```
+## M1 - Forest health
+
+Condition index, mortality likelihood (trained model) and five-summer trend for the 2,061 Shaver Lake patches, with a 19-frame time series and a live layer from Google Earth Engine.
+
+- Run: `python -m modules.forest_health.build_outputs`, then `uvicorn backend.app.main:app --reload --reload-dir backend --reload-dir modules`, then open `/docs`.
+- Live data needs Earth Engine access (see the module README). Without it the API still works, minus the live layer.
+- Endpoints: `/api/v1/layers/forest-health` (summer, live, `frame` or `year`), `/timeline`, `/status`, `/model-card`, `/api/v1/patches/{patch_id}/forest-health`.
+- Key result: AUC 0.78 on map blocks the model had not seen, 0.71 at Shaver Lake (never used in training). Scores are relative, not probabilities.
+- Details: `modules/forest_health/README.md`, `docs/M1_MODEL_CARD.md`, `docs/module_readiness/m1.md`, `docs/API_CONTRACT.md`.
