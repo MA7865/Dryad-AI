@@ -21,6 +21,11 @@ import RiskDetails from "./risk/RiskDetails";
 import type { RouteScenarioLine, RouteWaypoint, RoutingResult } from "./data/types";
 import ChatbotWidget from "./chatbot/ChatbotWidget";
 
+/** Keep a number inside [min, max]. NaN stays NaN, so the backend still rejects bad input. */
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 const COMPARE_LEGEND: LegendItem[] = [
   { color: diffColor(-40), label: "Fell" },
   { color: diffColor(0), label: "No change" },
