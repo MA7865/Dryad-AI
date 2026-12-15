@@ -40,6 +40,16 @@ const FLAG_LEGEND: LegendItem[] = [
   { color: GREY, label: "Not evaluated: other reasons" },
 ];
 
+const DEFAULT_RISK_CHANGE_SCENARIO: ScenarioInput = {
+  delta_temp_c: 5,
+  delta_wind_pct: 30,
+  delta_precip_pct: 0,
+};
+
+function routePatchError(reason: unknown): string {
+  return reason instanceof ApiError ? reason.detail : String(reason);
+}
+
 function fmtAge(m: number | null | undefined): string {
   if (m == null) return "?";
   if (m < 90) return `${m} MIN`;
