@@ -1,10 +1,17 @@
 # DRYAD AI
 
 DRYAD AI is a research and demonstration application for exploring forest
-health, vegetation, ignition risk, weather scenarios, live and historical fire
-activity, what-if fire-spread simulation, and safe routing around Shaver Lake,
-California. It is not an operational emergency-alert system, and its
-simulations are not forecasts.
+health, vegetation composition, historical vegetation changes, statistical
+anomalies, ignition risk, weather scenarios, live and historical fire
+activity, what-if fire-spread simulation, and risk-aware routing around
+Shaver Lake, California.
+
+The application also integrates Ask Dryad, an AI chatbot
+that allows users to explore patch-level information, project methodology,
+model results, and data sources through natural-language questions.
+
+It is not an operational emergency-alert system, and its simulations
+are not forecasts.
 
 ## Problem
 
@@ -29,9 +36,12 @@ The project applies several course-relevant AI and computational techniques:
   classifier to rank forest patches by mortality likelihood. It is evaluated
   with AUC and calibration rather than treated as a probability of an
   operational outcome.
-- **Anomaly detection:** M2 uses statistical vegetation anomaly detection to
-  identify patches whose vegetation indicators differ from a historical
-  reference.
+- **Statistical anomaly detection:** M2 compares each patch's NDVI and
+  NDMI against its historical summer baseline from 2022–2025, correcting
+  for regional changes using unburned reference forests. Vegetation-specific
+  thresholds are calibrated using historical backtests from 2024 and 2025.
+  Patches exhibiting unusually negative greenness or moisture changes
+  are flagged for further investigation.
 - **Rule-based inference:** M3 uses a transparent weighted rule index for
   ignition risk because it is explainable and works without a large,
   location-specific labeled dataset. A trained model was also evaluated, but
@@ -42,13 +52,13 @@ The project applies several course-relevant AI and computational techniques:
 - **Stochastic simulation:** M4 uses a cellular automaton to model fire spread.
   Downwind neighbours have higher ignition probabilities, and a seeded random
   process makes repeated runs reproducible.
-- **Retrieval-assisted NLP:** M2 retrieves relevant project documentation and
+- **Retrieval-assisted NLP:** M2 implements Ask Dryad, an integrated
+  AI chatbot that retrieves relevant project documentation and
   uses an LLM to answer user questions grounded in that retrieved context.
 
 These techniques were selected to match each problem: classification for
 labelled forest damage, anomaly detection for departures from normal
-vegetation, explainable rules for sparse ignition labels, search for routing,
-and a spatial simulation for what-if fire shape.
+vegetation, explainable rules for sparse ignition labels, search for routing, retrieval-assisted NLP for accessing technical and geospatial information and a spatial simulation for what-if fire shape.
 
 ## Data and Environment
 
@@ -58,12 +68,16 @@ raw data that is too large or requires credentials is not committed.
 
 | Component | Dataset or service | Source | License or access terms |
 |---|---|---|---|
-| M1 forest health | Sentinel-2 Surface Reflectance (`COPERNICUS/S2_SR_HARMONIZED`) | Copernicus / ESA via Google Earth Engine | Copernicus Sentinel data; free and open use with attribution |
+| M1 forest health / M2 vegetation | Sentinel-2 Surface Reflectance (`COPERNICUS/S2_SR_HARMONIZED`) | Copernicus / ESA via Google Earth Engine | Copernicus Sentinel data; free and open use with attribution |
 | M1 forest health | ESA WorldCover v200 tree mask | ESA WorldCover | CC BY 4.0 |
 | M1 forest health | MODIS MCD64A1 burned area | NASA LP DAAC | NASA EOSDIS data-use terms; public scientific use |
 | M1 forest health | SRTMGL1 elevation | NASA / USGS | Public-domain USGS data |
 | M1 forest health | TerraClimate | University of California Merced | CC BY 4.0 |
 | M1 forest health | USFS Insect and Disease Survey | U.S. Forest Service | Public U.S. government data; attribution is recommended |
+| M2 vegetation | LANDFIRE LF2024 Existing Vegetation Type (EVT), 30 m | [USGS / LANDFIRE](https://landfire.gov/vegetation/evt) | Publicly available reference data; see LF2024 product metadata for usage terms |
+| M2 anomaly detection | Derived historical NDVI and NDMI features, summers 2022–2026 | M1 processed Sentinel-2 feature tables | Project-generated features derived from Copernicus Sentinel data |
+| M2 chatbot | Project knowledge snapshot: 2,061 patch records, 38 FAQs, model cards, methodology and source metadata | Project-generated JSON knowledge base | Project license and applicable upstream data terms |
+| M2 chatbot | Groq API, `openai/gpt-oss-120b` | Groq / OpenAI | Hosted inference subject to Groq service terms and the underlying model license |
 | M3 terrain and fuel | LANDFIRE 2020 elevation, slope, aspect and LANDFIRE 2024 FBFM40 | USGS / LANDFIRE | No use constraints are stated for the LF2020 products; the downloaded LF2024 metadata supplies its terms |
 | M3 weather | Open-Meteo forecast and historical weather | Open-Meteo | CC BY 4.0; attribution required |
 | M4 active fires | NASA FIRMS VIIRS detections | NASA LANCE / FIRMS | FIRMS terms require acknowledgement; detections are not confirmed fires |
@@ -85,8 +99,9 @@ Key implementation locations:
 
 - `backend/app/main.py` and `backend/app/api/` - API application and routes.
 - `modules/forest_health/` - forest-health features, model service, and outputs.
-- `modules/vegetation/` - vegetation preprocessing, anomaly detection, and
-  retrieval-assisted chatbot.
+- `modules/vegetation/` - vegetation preprocessing, anomaly detection.
+- `modules/chatbot/` - knowledge retrieval, prompt construction,
+  and LLM integration.
 - `modules/ignition_risk/` and `modules/routing/` - risk scoring and A* routing.
 - `modules/fire_monitoring/` - FIRMS access, perimeters, caching, and spread
   simulation.
@@ -170,7 +185,11 @@ The app can start without an API key:
 - **M3 weather:** fixture data is the default and needs no key. To opt in to
   Open-Meteo, set `$env:M3_WEATHER_SOURCE = "forecast"` in the backend
   terminal before starting the API. Open-Meteo does not require an API key.
-
+- **M2 Ask Dryad chatbot:** the chatbot uses
+  the Groq API. The configured model is `openai/gpt-oss-120b`.
+  Obtain an API key from the Groq website. Set `$env:GROQ_API_KEY = "your_groq_api_key"`
+  in the backend terminal before starting the FastAPI server.
+  
 Restart the relevant dev server after changing environment variables.
 
 ## Checks
@@ -178,6 +197,12 @@ Restart the relevant dev server after changing environment variables.
 ```powershell
 # Backend tests (offline tests are the default; live tests are skipped)
 python -m pytest -q
+
+# M2 vegetation, anomaly detection and API contract tests
+python -m pytest tests/test_m2_vegetation.py tests/test_m2_detection.py tests/test_m2_api_contract.py -q
+
+# M2 chatbot tests (external Groq requests are mocked)
+python -m pytest tests/test_m2_chatbot.py -q
 
 # Frontend type check
 Set-Location frontend
@@ -193,12 +218,14 @@ python -m pytest tests/test_active_fire.py tests/test_fire_api.py tests/test_fir
 
 ## Evaluation
 
-The project uses task-specific quantitative metrics and compares each model or
-algorithm with a simple baseline.
+TThe project uses task-specific quantitative evaluation, including
+held-out model testing, baseline comparisons, historical backtesting,
+data-coverage analysis, retrieval testing, and software verification.
 
 | Component | Metric and protocol | Result | Baseline |
 |---|---|---|---|
 | M1 forest-health classifier | AUC on whole 20 km blocks held out from training, plus unseen Shaver Lake patches | 0.78 on held-out blocks; 0.71 at Shaver Lake | Environment-only model: 0.764 AUC on held-out blocks |
+| M2 anomaly detection | Historical backtesting and vegetation-specific threshold calibration | 2,172 backtest records across 2024–2026; 1,448 calibration records across six vegetation groups | Historical patch mean with regional reference correction |
 | M3 ignition-risk model | PR-AUC on a locked 2024-2025 test of 749 ignition point-days | 5.5% above the VPD-only baseline, but the confidence interval crosses zero | VPD-only risk score |
 | M3 safe routing | Mean extra distance and risk reduction over the evaluation scenarios in `data/eval/` | 9.93% longer on the baseline scenario and 2.34% lower route risk; A* expanded 862.7 nodes versus 1,380.5 for Dijkstra | Shortest path with no risk penalty |
 | M4 fire-spread simulation | Mean IoU against CAL FIRE final outlines on 12 held-out fires | 0.40 with wind; 0.37 for the round baseline | A round fire of the same area and ignition point |
@@ -220,6 +247,7 @@ Full protocols, tables, and interpretation are in
   outputs.
 - M1 identifies a useful ranking of damaged patches and has a reproducible,
   spatially held-out evaluation.
+- M2 
 - M3 gives explainable ignition-risk scores and uses A* to make a concrete
   risk-aware routing decision.
 - M4 clearly separates observed detections and perimeters from simulated
@@ -230,13 +258,18 @@ Full protocols, tables, and interpretation are in
 
 - M1's satellite features add only a small amount of AUC, and the strictest
   new-place/new-year test does not demonstrate a reliable gain.
+- M2 anomaly thresholds currently support six vegetation groups and
+  have not been independently validated against confirmed disturbance
+  observations. The current vegetation layer is a prepared summer
+  2026 snapshot.
 - M3's trained ignition-risk model is not sufficiently robust to replace the
   transparent rule index. Its scores are relative, not probabilities or alerts.
 - M4's simulation is given the final burned area, so it predicts shape rather
   than fire size or timing. It lacks fuel moisture, spotting, water barriers,
   and a real clock, and coarse wind data causes large direction errors.
-- The M2 chatbot depends on an external LLM service and must be evaluated
-  carefully for retrieval grounding and hallucinations.
+- Ask Dryad uses a static project knowledge snapshot and an external
+  Groq-hosted language model. Retrieval tests have been conducted,
+  but generated-answer accuracy requires further evaluation..
 - The study area is limited to Shaver Lake and nearby Sierra Nevada conditions;
   the models should not be assumed to transfer to other regions.
 
@@ -250,7 +283,9 @@ Full protocols, tables, and interpretation are in
   extent and timing; and evaluate with confidence intervals over more fires.
 - Add automated end-to-end browser tests and a CI workflow that runs the fresh
   installation, backend tests, frontend type check, and production build.
-- Improve chatbot grounding checks and add a fully offline fallback response.
+- Expand the chatbot knowledge base, introduce semantic retrieval,
+  improve evidence-grounding evaluation, and automate knowledge
+  snapshot updates.
 
 ## M1 - Forest health
 
@@ -261,6 +296,32 @@ Condition index, mortality likelihood (trained model) and five-summer trend for 
 - Endpoints: `/api/v1/layers/forest-health` (summer, live, `frame` or `year`), `/timeline`, `/status`, `/model-card`, `/api/v1/patches/{patch_id}/forest-health`.
 - Key result: AUC 0.78 on map blocks the model had not seen, 0.71 at Shaver Lake (never used in training). Scores are relative, not probabilities.
 - Details: `modules/forest_health/README.md`, `docs/M1_MODEL_CARD.md`, `docs/module_readiness/m1.md`, `docs/API_CONTRACT.md`.
+
+## M2 - Vegetation, anomaly detection and AI chatbot
+
+Vegetation mapping, historical NDVI/NDMI change analysis, vegetation-specific anomaly detection and a retrieval-assisted AI chatbot (Ask Dryad) across the 2,061 Shaver Lake patches.
+
+- **Vegetation mapping:** LANDFIRE LF2024 Existing Vegetation Type (EVT) data at 30 m resolution is aggregated into the shared 500 m grid, identifying dominant vegetation classes, class proportions, supporting pixel counts and data coverage. The layer contains 45 reported vegetation classes.
+
+- **Satellite features:** Sentinel-2 imagery is processed using Google Earth Engine, cloud masking, median summer composites and patch-level aggregation to extract NDVI and NDMI.
+
+- **Anomaly detection:** Compares summer 2026 vegetation indices against each patch's 2022–2025 historical baseline, correcting for regional changes using unburned reference forests. Vegetation-specific thresholds are calibrated using the lower 5th percentile of historical changes from 2024–2025. A patch is flagged when either adjusted index falls below its corresponding threshold.
+
+- **Ask Dryad chatbot:** Retrieval-assisted NLP using exact patch-ID matching and keyword retrieval from a local knowledge base containing 2,061 patch records, 38 FAQs and project documentation. Retrieved context is passed to the Groq-hosted `openai/gpt-oss-120b` model to generate answers.
+
+- **Run:** Start the backend and frontend as described above. Vegetation layers use committed outputs and require no API key. Set the server-side `GROQ_API_KEY` to enable chatbot generation.
+
+- **Endpoint:** `GET /api/v1/layers/vegetation` (`as_of=2026`, optional `patch_id` filtering). Chatbot routes are defined in `backend/app/api/chatbot.py`.
+
+- **Frontend:** Four interactive layers — Vegetation, Anomaly Flag, NDVI Change and NDMI Change — with selected-patch details and the integrated Ask Dryad chatbot.
+
+- **Key results:** Threshold calibration uses 1,448 historical records across six vegetation classes. Of 724 evaluated patches in 2026, 93 were flagged (12.8%), 631 were not flagged and 1,337 were not evaluated across the full grid. Documented chatbot evaluation reports 17/17 FAQ retrieval cases, 2/2 patch lookups, 2/2 unsupported or missing cases and 15 passing automated tests.
+
+- **Limits:** Anomaly flags prioritize investigation rather than diagnose disease. Chatbot generation depends on Groq connectivity, and generated-answer accuracy requires further evaluation.
+
+- **Code:** `modules/vegetation/` (`preprocessing.py`, `vegetation.py`, `anomaly.py`, `detection.py`), `modules/chatbot/` (`retrieval.py`, `service.py`), `backend/app/api/vegetation.py`, `backend/app/api/chatbot.py` and `frontend/src/chatbot/`.
+
+- **Details:** `docs/module_readiness/m2.md`, `docs/M2_CHATBOT.md`, `notebooks/m2/vegetation_analysis.ipynb`.
 
 ## M3 - Ignition risk and safe routing
 
@@ -294,12 +355,12 @@ M3 and M4 share the grid conventions, EPSG:4326 GeoJSON output, EPSG:32611 (UTM 
 
 ## Team Contributions
 
-| Team member | Primary responsibility | Contribution |
+| Team member | CMS ID | Primary responsibility | Contribution |
 |---|---|---|
-| Maryam Amir | M1 - Forest health | Data preparation, model development, evaluation, and model-card documentation |
-| Arham Nabi | M2 - Vegetation and chatbot | Vegetation anomaly detection, retrieval pipeline, chatbot integration, and evaluation |
-| Eiman Fatima | M3 - Ignition risk and routing | Feature engineering, rule-based risk model, weather integration, A* routing, and evaluation |
-| Romaisa Kashif | M4 - Fire monitoring and spread | FIRMS integration, historical perimeters, caching, cellular-automaton simulation, and validation |
+| Maryam Amir | 550843 | M1 - Forest health | Data preparation, model development, evaluation, and model-card documentation |
+| Arham Nabi | 545094 |  M2 - Vegetation and chatbot |LANDFIRE vegetation mapping, vegetation-specific threshold calibration, anomaly detection, retrieval pipeline, chatbot integration, and testing |
+| Eiman Fatima | 543105 | M3 - Ignition risk and routing | Feature engineering, rule-based risk model, weather integration, A* routing, and evaluation |
+| Romaisa Kashif | 552737 | M4 - Fire monitoring and spread | FIRMS integration, historical perimeters, caching, cellular-automaton simulation, and validation |
 
 All members participated in architecture decisions, integration, testing,
 documentation, and project demonstrations. Each member is expected to
