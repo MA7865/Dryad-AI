@@ -356,9 +356,9 @@ M3 and M4 share the grid conventions, EPSG:4326 GeoJSON output, EPSG:32611 (UTM 
 ## Team Contributions
 
 | Team member | CMS ID | Primary responsibility | Contribution |
-|---|---|---|
+|---|---|---|---|
 | Maryam Amir | 550843 | M1 - Forest health | Data preparation, model development, evaluation, and model-card documentation |
-| Arham Nabi | 545094 |  M2 - Vegetation and chatbot |LANDFIRE vegetation mapping, vegetation-specific threshold calibration, anomaly detection, retrieval pipeline, chatbot integration, and testing |
+| Arham Nabi | 545094 | M2 - Vegetation and chatbot | LANDFIRE vegetation mapping, vegetation-specific threshold calibration, anomaly detection, chatbot integration, and testing |
 | Eiman Fatima | 543105 | M3 - Ignition risk and routing | Feature engineering, rule-based risk model, weather integration, A* routing, and evaluation |
 | Romaisa Kashif | 552737 | M4 - Fire monitoring and spread | FIRMS integration, historical perimeters, caching, cellular-automaton simulation, and validation |
 
