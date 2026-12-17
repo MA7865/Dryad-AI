@@ -684,20 +684,29 @@ export default function App() {
 
       {selectedId && (
         <aside className="right glass">
-          <PatchDetails
-            patchId={selectedId}
-            detail={detail.data}
-            error={detail.error}
-            onRetry={detail.reload}
-            series={timeline.data?.patches[selectedId]}
-            frames={frames}
-            frameIndex={idx}
-            cutoffs={cutoffs}
-            veg={vegById.get(selectedId)}
-            vegState={vegState}
-            onOpenVeg={() => setVegWanted(true)}
-            onClose={() => setSelectedId(null)}
-          />
+          {isRisk ? (
+            <RiskDetails
+              patchId={selectedId}
+              props={riskById.get(selectedId) ?? null}
+              loading={risk.loading || (!!riskScenarioInput && scen.loading)}
+              onClose={() => setSelectedId(null)}
+            />
+          ) : (
+            <PatchDetails
+              patchId={selectedId}
+              detail={detail.data}
+              error={detail.error}
+              onRetry={detail.reload}
+              series={timeline.data?.patches[selectedId]}
+              frames={frames}
+              frameIndex={idx}
+              cutoffs={cutoffs}
+              veg={vegById.get(selectedId)}
+              vegState={vegState}
+              onOpenVeg={() => setVegWanted(true)}
+              onClose={() => setSelectedId(null)}
+            />
+          )}
         </aside>
       )}
 

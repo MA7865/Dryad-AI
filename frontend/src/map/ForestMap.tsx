@@ -173,6 +173,7 @@ export default function ForestMap(p: Props) {
               [
                 "case",
                 ["==", ["to-number", ["get", "risk_score"], -1], -1],
+                "#8b8b8b",
                 [
                   "interpolate", ["linear"], ["get", "risk_rank"],
                     0, "#fcffa4",
@@ -183,7 +184,6 @@ export default function ForestMap(p: Props) {
                     0.83, "#a02e5d",
                     1, "#4a1370",
                 ],
-                "#8b8b8b",
               ],
               ["coalesce", ["feature-state", k], "#BDBDBD"],
             ],
